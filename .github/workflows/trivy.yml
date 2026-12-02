@@ -30,8 +30,83 @@ jobs:
           format: 'sarif'
           output: 'trivy-results.sarif'
           severity: 'CRITICAL,HIGH'
+          exit-code: '1'                     # Fail the job when a finding is reported
+          limit-severities-for-sarif: 'true' # Keep the severity filter for SARIF
 
       - name: Upload Trivy scan results to GitHub Security tab
+        # Run even when the scan fails on a finding, so the result still
+        # reaches the Security tab.
+        if: always() && hashFiles('trivy-results.sarif') != ''
         uses: github/codeql-action/upload-sarif@v4.39.5
         with:
           sarif_file: 'trivy-results.sarif'
+
+  shards:
+    name: Crystal dependencies
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write # Required to upload results to the Security tab
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7.0.1
+
+      - name: Install the CNTi toolchain
+        uses: ./.github/actions/install-cnti-toolchain
+
+      - name: Build shards-audit
+        env:
+          # The scanner has no release binary yet, so build it from source.
+          # Pin the commit that was reviewed for this workflow.
+          SHARDS_AUDIT_REF: 02d2546b598301fd3119f34a8ec9ebcb9b09b872
+        run: |
+          set -euo pipefail
+          git clone --quiet https://github.com/hahwul/shards-audit "$RUNNER_TEMP/shards-audit-src"
+          git -C "$RUNNER_TEMP/shards-audit-src" checkout --quiet "$SHARDS_AUDIT_REF"
+          cd "$RUNNER_TEMP/shards-audit-src"
+          shards install --production
+          crystal build src/run.cr -o "$RUNNER_TEMP/shards-audit-bin" --release
+
+      - name: Audit Crystal dependencies
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Trivy does not read shard.lock. shards-audit exits 1 when it finds
+          # a vulnerability and 2 when it cannot complete the audit.
+          set +e
+          "$RUNNER_TEMP/shards-audit-bin" --path shard.lock --severity-threshold high
+          table_rc=$?
+          # Keep the SARIF report only when the scanner finished the audit,
+          # with or without findings; a crashed run would leave it empty.
+          if [ "$table_rc" -le 1 ]; then
+            "$RUNNER_TEMP/shards-audit-bin" --path shard.lock --severity-threshold high \
+              --format sarif > shards-audit.sarif
+            sarif_rc=$?
+            if [ "$sarif_rc" -gt 1 ] || [ ! -s shards-audit.sarif ]; then
+              rm -f shards-audit.sarif
+            fi
+          else
+            sarif_rc=$table_rc
+          fi
+          [ "$table_rc" -eq 0 ] || exit "$table_rc"
+          exit "$sarif_rc"
+
+      - name: Check the Crystal dependency SARIF report
+        id: sarif
+        if: always()
+        run: |
+          # Do not upload a missing, empty or malformed report: the upload
+          # action fails on it and hides the scanner's own error.
+          if [ -s shards-audit.sarif ] && jq -e . shards-audit.sarif >/dev/null 2>&1; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload Crystal dependency results to GitHub Security tab
+        if: always() && steps.sarif.outputs.valid == 'true'
+        uses: github/codeql-action/upload-sarif@v4.39.5
+        with:
+          sarif_file: 'shards-audit.sarif'
+          category: shards-audit
