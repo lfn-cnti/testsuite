@@ -151,7 +151,7 @@ describe "test metadata" do
   it "treats an undeclared type as normal", tags: ["points"] do
     # Only the tests carrying a policy decision - essential or bonus - say
     # anything about their type. Defaulting an ordinary test to normal also
-    # means a new test cannot drift into the certification set by omission.
+    # means a new test cannot drift into the essential set by omission.
     CNFManager::TestRegistry["sysctls"]?.not_nil!.type.normal?.should be_true
     CNFManager::TestRegistry["liveness"]?.not_nil!.type.essential?.should be_true
 
@@ -183,7 +183,7 @@ describe "test metadata" do
 
   end
 
-  it "keeps every essential test in the certification set", tags: ["points"] do
+  it "keeps the `cert` alias aligned with the essential set", tags: ["points"] do
     essential = CNFManager::Points.tasks_by_tag("essential").sort
     cert = CNFManager::Points.tasks_by_tag("cert").sort
     cert.should eq(essential)
