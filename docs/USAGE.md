@@ -113,7 +113,7 @@ A test the list doesn't name is expected to pass. Every test whose result differ
 **regression** when it failed or errored though expected to pass, be skipped or be n/a; an
 **improvement** when it passed though listed as not passing (remove its entry, so the list stays
 the record); **changed** for any other difference (`failed` to `error`, `skipped` to `na`). Entries
-for tests the run didn't include are ignored, so one list serves a `cert` run and a `workload`
+for tests the run didn't include are ignored, so one list serves an `essential` run and a `workload`
 run. An entry without a status of a results file (`passed`, `failed`, `skipped`, `na`, `error`) is a
 warning, and its test isn't compared, so a typo never turns a known failure into a regression;
 an entry without a test, or a second entry for a test, is a warning too. The output is a Markdown
@@ -184,7 +184,7 @@ its owner only.
 ```
 
 - `cnti-badge.svg`: the badge, the CNTi logo, the test set and the score (`CNTi essential 17/19`
-  for an `essential` or `cert` run, the task's name for any other task), green when the run met its objective,
+  for an `essential` run, the task's name for any other task), green when the run met its objective,
   red when it did not, grey when it errored.
 - `cnti-badge.json`: the same in [shields.io endpoint](https://shields.io/badges/endpoint-badge)
   format, with the monochrome logo.
@@ -373,7 +373,7 @@ items:
 | `schema_version` | Integer version of this results-file schema; bumped on breaking changes. |
 | `status` | Overall run verdict, derived from `exit_code`: `passed` (0), `failed` (1), `error` (2), `stopped` (ended by a signal, 143 or 130); `running` until the run ends. |
 | `command` | The command line that produced this file. |
-| `exit_code` | Process exit code, answering "did this run meet its objective?" (`null` while the run is in progress). `2` at least one test errored (raised) - the suite itself broke, which always wins. Otherwise, for a run with a pass criterion (`cert`): `0` the criterion was met, `1` it was not. For a run without one (`all`, `workload`, `platform`): `0` no test failed (passed/skipped/na), `1` at least one test failed. Additionally, the process exits with `64` (usage error) on unknown or malformed command-line arguments, before any test runs. See [Exit codes](#exit-codes) for the full table. |
+| `exit_code` | Process exit code, answering "did this run meet its objective?" (`null` while the run is in progress). `2` at least one test errored (raised) - the suite itself broke, which always wins. Otherwise, for a run with a pass criterion (`essential` and its alias `cert`, and `workload`): `0` the criterion was met, `1` it was not. For a run without one (`all`, `platform`): `0` no test failed (passed/skipped/na), `1` at least one test failed. Additionally, the process exits with `64` (usage error) on unknown or malformed command-line arguments, before any test runs. See [Exit codes](#exit-codes) for the full table. |
 | `summary` | Aggregate numbers for the whole run (see below). |
 | `tools` | Versions of the tools whose verdicts the file contains (see below). |
 | `platform` | The cluster the tests ran on, recorded when the file is created: the API server version, the provider (from the nodes' `providerID`), the CNI where a `kube-system` DaemonSet names it, and every node with its kubelet version, OS image, kernel, container runtime, architecture and capacity. A score is only interpretable against the environment it was produced in. `null` when the cluster could not be queried; a run never fails because of it. |
@@ -416,7 +416,7 @@ scored_task "sysctls", emoji: "🔓🔑" do |t, args|          # an ordinary tes
 end
 
 scored_task "liveness",
-  type: CNFManager::TestType::Essential,                  # counts toward cert
+  type: CNFManager::TestType::Essential,                  # counts toward essential
   emoji: "⎈🧫" do |t, args|
   ...
 end
@@ -424,7 +424,7 @@ end
 
 The **type** decides the point value — `essential` 100, `normal` 5, `bonus` 1 —
 so no test restates its own score, and the essential tests are by definition the
-set that `cert` runs. `normal` is the default, so only the tests carrying a policy
+set that `essential` runs. `normal` is the default, so only the tests carrying a policy
 decision say anything about their type. Everything else is read back rather than declared: a test's
 **scope** from the namespace it registers in, and its **category** from the
 aggregate that runs it. Individual `pass:`/`fail:` overrides exist for the rare
@@ -438,15 +438,20 @@ compiled with, and edits to the file were silently reverted on the next run.
 
 Every task group — the suites (`all`, `workload`, `essential` and its alias `cert`) and the
 categories (`security`, `configuration`, ...) —
-declares a success criterion in `Points::GROUP_CRITERIA`. These are group-level
-policy — what `cert` requires of the essential tests, and what the suite demands of each category — so
-they live together in one table:
+declares a success criterion in `GroupRegistry`. These are group-level
+policy — what `essential` requires of its tests, what `workload` requires of the essential tests in its run, and what
+the suite demands of each category — so they live together in one table:
 
 ```crystal
-suite_task "cert", [...],
+suite_task "essential", [...],
   scope: "essential",     # whose tests count
   min_passed: 15,         # how many of them must pass
   max_failed: CNFManager::NO_FAILURE_LIMIT   # the threshold accounts for failures
+
+suite_task "workload", [...],
+  scope: "essential",
+  min_passed: ESSENTIAL_PASSED_THRESHOLD,
+  max_failed: CNFManager::NO_FAILURE_LIMIT
 ```
 
 A group passes when **every** threshold it declares holds:
@@ -458,12 +463,19 @@ A group passes when **every** threshold it declares holds:
 | `max_failed` | `0` | at most this many failed; `NO_FAILURE_LIMIT` for no limit |
 
 `min_ratio` counts against how many tests are declared in scope rather than how
-many a run reached, because excluding tests shrinks the latter — and `cert`
-takes an `exclude` argument, so a ratio over it could be met by running less.
+many a run reached, because skipping tests shrinks the latter — and `essential`
+takes `--skip`, so a ratio over it could be met by running less.
 
 With the defaults — no floor, no ratio, no failures tolerated — a group passes
 when nothing in it failed, which is what these groups have always demanded.
-Only `cert` declares anything else.
+`essential` declares how many of its tests must pass. `workload` applies the same
+criterion to the essential tests in its run (15 of 19), so both use the same threshold.
+Their exit codes can still differ because `workload` also runs non-essential tests (for
+example, a non-essential error makes `workload` exit 2 even if the essential threshold
+passed, while an essential-only run would not execute it). On runs without `--strict`,
+both leave failures to that threshold rather than failing on the first one; with
+`--strict`, the run stops on the first failed test (exit 1) before the group criterion
+is evaluated.
 
 Each evaluated group is recorded under `summary.criteria` in evaluation order:
 
@@ -487,7 +499,8 @@ The same verdict is printed to stdout in a stable, greppable form:
 
 ```
 Security: FAILED (2 of 19 tests failed)
-Cert: PASSED (17 of 19 essential tests passed, threshold 15)
+Workload: PASSED (17 of 19 essential tests passed, threshold 15)
+Essential: PASSED (17 of 19 essential tests passed, threshold 15)
 ```
 
 ##### `items[]` fields
@@ -642,7 +655,7 @@ The exit code answers one question: did the invocation do what was asked?
 
 | Code | Meaning | When |
 |------|---------|------|
-| `0` | Yes | A test run met its objective — for a run with a pass criterion (`cert`) the criterion was met, for any other run no test failed. A setup, install or uninstall command completed. |
+| `0` | Yes | A test run met its objective — for a run with a pass criterion (`essential`/`cert`, `workload`) the criterion was met, for any other run no test failed. A setup, install or uninstall command completed. |
 | `1` | No | At least one test failed, or the criterion was not met. Or a command could not do its job: a precondition was missing (no kubeconfig, no CNF installed, a CNF already installed, a tool failed to install) or an operation failed. A message says which. |
 | `2` | The suite itself broke | A test raised an unexpected exception, or the process crashed outside a test. Always wins over `1`. |
 | `64` | Usage error | The command line was wrong: an unknown task, flag or argument; a malformed value; a required argument missing; an argument naming a file that does not exist. Detected before the requested operation starts. (sysexits `EX_USAGE`.) |
@@ -728,15 +741,14 @@ A namespace the suite created for a Helm deployment (`cnti-default`, or the depl
 crystal src/cnti-testsuite.cr -- workload --cnf-config <path_to_your_config_file>/cnti-testsuite.yaml
 ```
 
-#### Running the essential tests (`essential`, or `cert`)
+#### Running the essential tests
 
 ```
 ./cnti-testsuite essential
 ./cnti-testsuite essential --skip increase_decrease_capacity --skip single_process_type
-./cnti-testsuite cert
 ```
 
-`essential` and `cert` run the same suite with the same threshold, output and exit code: `essential` names the set (the badge reads "CNTi essential"), `cert` is the name adopters' CI has used and keeps working.
+`cert` remains an alias for `essential`, with the same suite, threshold, output and exit code: `essential` names the set (the badge reads "CNTi essential"), `cert` is the name adopters' CI has used and keeps working.
 
 #### Running the workload tests:
 
@@ -845,7 +857,7 @@ It implements MCP protocol version `2025-06-18`. The tools:
 | `validate_config` | Checks a `cnti-testsuite.yaml`, as `cnti-testsuite validate_config` does, without installing anything; returns `valid` and the suite's messages | read-only |
 | `cnf_install` / `cnf_uninstall` | Install or uninstall the CNF; only with `--allow-install`. Return a `runId`. | destructive |
 
-A run through MCP is the CLI's run: `start_run cert` runs what `cnti-testsuite cert` runs, and the
+A run through MCP is the CLI's run: `start_run essential` runs what `cnti-testsuite essential` runs, and the
 results document is the one the CLI writes. Tests act on the cluster (they kill containers, change
 images, scale workloads, inject faults and install tools), so the run tools carry no annotation
 claiming otherwise, and an MCP host treats them as destructive by default and asks before each run.
@@ -857,7 +869,7 @@ meanwhile, and `notifications/cancelled` stops the test (a cancelled request get
 that can take longer than the client's tool-call timeout is better started with `start_run`: most
 chaos tests take over a minute, and the TypeScript SDK times a tool call out after 60 s by default.
 `start_run`, `cnf_install` and `cnf_uninstall` answer at once with a `runId`, so a run of any length
-(a `cert` run can take over an hour) is followed with `get_run` and stopped with `cancel_run`. A run that ends without a results document reports the suite's last error
+(an `essential` run can take over an hour) is followed with `get_run` and stopped with `cancel_run`. A run that ends without a results document reports the suite's last error
 lines.
 
 Cancelling sends SIGTERM to the suite process and the processes it started (a `helm` or `kubectl`

@@ -14,4 +14,7 @@ desc "Run every workload test against the installed CNF"
 # CNF, and what a change leaves behind must not fail a test that judges
 # something else (#2719).
 suite_task "workload", ["state", "security", "configuration", "observability",
-                        "microservice", "resilience", "compatibility"]
+                        "microservice", "resilience", "compatibility"],
+  scope: "essential",
+  min_passed: ESSENTIAL_PASSED_THRESHOLD,
+  max_failed: CNFManager::NO_FAILURE_LIMIT
