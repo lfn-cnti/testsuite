@@ -15,9 +15,9 @@ describe "test metadata" do
   end
 
   it "measures a ratio criterion against the tests that exist, not those that ran", tags: ["points"] do
-    # max_passed counts only the tests a run reached, and cert takes an
-    # `exclude` argument, so a ratio over it could be met by running fewer
-    # tests. The denominator is therefore how many tests carry the scope tag.
+    # max_passed counts only the tests a run reached, and essential takes
+    # `--skip`, so a ratio over it could be met by running fewer tests. The
+    # denominator is therefore how many tests carry the scope tag.
     results_backup = File.read(CNFManager::Points::Results.file)
     begin
       CNFManager::Points.clean_results_yml
@@ -45,6 +45,47 @@ describe "test metadata" do
       CNFManager::Points.evaluate_group!("ratio_probe").not_nil!.passed.should be_true
     ensure
       CNFManager::GroupRegistry.unregister("ratio_probe")
+      CNFManager::Points.clear_group_results
+      File.write(CNFManager::Points::Results.file, results_backup)
+    end
+  end
+
+  it "sets the workload threshold to the essential pass ratio", tags: ["points"] do
+    criteria = CNFManager::Points.group_criteria("workload").not_nil!
+    essential_count = CNFManager::TestRegistry.by_tag("essential").size
+    essential_count.should be > ESSENTIAL_PASSED_THRESHOLD
+    (criteria.min_ratio.not_nil! - ESSENTIAL_PASSED_THRESHOLD.to_f / essential_count).abs.should be < 0.0000001
+    criteria.max_failed.should be_nil
+  end
+
+  it "passes the workload suite when the essential pass ratio is met", tags: ["points"] do
+    results_backup = File.read(CNFManager::Points::Results.file)
+    begin
+      CNFManager::Points.clean_results_yml
+      CNFManager::Points.clear_group_results
+
+      tests = CNFManager::TestRegistry.by_tag("workload")
+      tests.size.should be > 2
+      ratio = CNFManager::Points.group_criteria("workload").not_nil!.min_ratio.not_nil!
+      required = (tests.size * ratio).ceil.to_i
+      required.should be > 0
+      required.should be < tests.size
+
+      tests.each_with_index do |name, index|
+        status = index < required ? CNFManager::ResultStatus::Passed : CNFManager::ResultStatus::Failed
+        CNFManager::Points.upsert_task(CNFManager::TestCaseResult.new(
+          name, status, "fake workload verdict", [] of String, Time.utc, Time.utc))
+      end
+
+      verdict = CNFManager::Points.evaluate_group!("workload").not_nil!
+      verdict.passed.should be_true
+      verdict.failed_count.should be > 0
+
+      CNFManager::Points.upsert_task(CNFManager::TestCaseResult.new(
+        tests[required - 1], CNFManager::ResultStatus::Failed, "one pass short",
+        [] of String, Time.utc, Time.utc))
+      CNFManager::Points.evaluate_group!("workload").not_nil!.passed.should be_false
+    ensure
       CNFManager::Points.clear_group_results
       File.write(CNFManager::Points::Results.file, results_backup)
     end

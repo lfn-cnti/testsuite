@@ -79,12 +79,13 @@ jobs:
         run: |
           ./cnti-testsuite setup
           ./cnti-testsuite cnf_install --cnf-config ./${{ matrix.cnf.config }}
-          # `cert` exits 0 when at least the certification threshold passes:
+          # `essential` (the `cert` alias) exits 0 when the threshold passes:
           # a higher exit means the CNF is not certified. `workload` exits 0
-          # when every test passed and 1 when some failed; both are acceptable
-          # here since the workflow reports the score, not a verdict. The CNF
-          # and the suite are uninstalled first, so the failure is only
-          # reported at the end of the step.
+          # when its share of passing tests reaches that same threshold and 1
+          # when it does not; both are acceptable here since the workflow
+          # reports the score, not a verdict. The CNF and the suite are
+          # uninstalled first, so the failure is only reported at the end of
+          # the step.
           MAX_EXIT=$([ "${{ matrix.suite }}" = "cert" ] && echo 0 || echo 1)
           set +e
           ./cnti-testsuite ${{ matrix.suite }} 2>&1 | tee suite.log

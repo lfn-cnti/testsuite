@@ -282,9 +282,8 @@ module CNFManager
       end
 
       # The ratio is taken against the tests that exist in scope, not the ones
-      # this run reached: max_passed shrinks when tests are excluded, and cert
-      # takes an `exclude` argument, so a ratio over it could be satisfied by
-      # running fewer tests.
+      # this run reached: max_passed shrinks when tests are skipped, and essential
+      # takes `--skip`, so a ratio over it could be satisfied by running fewer tests.
       declared_count = scope == CNFManager::EVERY_TEST ? all_task_test_names.size : tasks_by_tag(scope).size
       ratio = criteria.min_ratio
 
@@ -687,14 +686,12 @@ module CNFManager
     # which is never an acceptable result. Otherwise the exit code answers
     # "did this run meet its objective?":
     #
-    #   * A task group with a pass criterion (cert) is judged by that criterion
-    #     alone. Individual test failures are inputs to the verdict, not a
-    #     separate failure mode - the threshold already accounts for them - so
-    #     `cnti-testsuite cert` exits 0 exactly when the CNF is certified.
-    #   * Without a criterion (all/workload) the objective is simply
-    #     that nothing failed (issue #2411 - failures previously only mapped to
-    #     exit 1 via the unused `required:` points.yml field, so failing runs
-    #     exited 0).
+    #   * A task group with a pass criterion (essential, workload) is judged by that
+    #     criterion alone. Individual test failures are inputs to the verdict,
+    #     not a separate failure mode - the threshold already accounts for them.
+    #   * Without a criterion (all) the objective is simply that nothing failed
+    #     (issue #2411 - failures previously only mapped to exit 1 via the
+    #     unused `required:` points.yml field, so failing runs exited 0).
     def self.finalize_results! : Int32
       write_summary!
       results = File.open("#{Results.file}") { |f| YAML.parse(f) }

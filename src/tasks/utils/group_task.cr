@@ -7,12 +7,11 @@ module CNFManager
   #   min_passed      minimum number of those tests that must pass
   #   min_ratio       minimum share of the tests in scope that must pass, as a
   #                   fraction of how many *exist* rather than how many ran. The
-  #                   run's own max_passed would shrink when tests are excluded -
-  #                   and cert takes an `exclude` argument - so a ratio over it
-  #                   could be met by running less. Counting against the declared
-  #                   set means a skipped test counts against you, which for a
-  #                   certification bar is the honest reading: not verified is
-  #                   not passed.
+  #                   run's own max_passed would shrink when tests are skipped or
+  #                   excluded, so a ratio over it could be met by running less.
+  #                   Counting against the declared set means a skipped test
+  #                   counts against you, which for a certification bar is the
+  #                   honest reading: not verified is not passed.
   #   max_failed      how many tests in scope may fail; nil for no limit, which
   #                   is how a group says its other thresholds already account
   #                   for failures rather than treating them as a separate mode
@@ -21,7 +20,7 @@ module CNFManager
   #
   # The defaults - no floor, no failures tolerated - mean "nothing in this group
   # failed", which is what these groups have always demanded. Only a group with
-  # a real policy decision says anything, and today that is only cert.
+  # a real policy decision says anything, and today that is essential and workload.
   #
   # EVERY_TEST is for a group whose members are not identified by a tag of their
   # own. `all` is the case: no test carries an "all" tag, so scoping its
@@ -120,8 +119,8 @@ module GroupTaskDSL
     register_group(name, true, deps, title, true, scope, min_passed, min_ratio, max_failed, &block)
   end
 
-  # A group of other groups: all, workload, cert. `summary` is false
-  # for a group that reports its score itself, which only cert does.
+  # A group of other groups: all, workload, essential. `summary` is false
+  # for a group that reports its score itself, which only essential does.
   def suite_task(
     name : String,
     deps : Array(String) = [] of String,
