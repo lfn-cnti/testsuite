@@ -9,7 +9,8 @@ module ExampleCNFValidation
   # production thresholds, so the validation runs go without it.
   PRODUCTION_ENV = "env -u CNTI_TESTSUITE_ENV"
 
-  # Installs the CNF, runs the cert suite and requires the CNF to be certified.
+  # Installs the CNF, runs the essential suite through its `cert` alias and
+  # requires the CNF to be certified.
   # With `require_pass: false`, for an example kept to exercise the suite while
   # its upstream fixes are pending, a failing verdict is accepted too; an
   # errored test never is.
@@ -17,7 +18,7 @@ module ExampleCNFValidation
     ShellCmd.cnf_install("--cnf-config #{config} --timeout 1800")
     result = ShellCmd.run_testsuite("cert", cmd_prefix: PRODUCTION_ENV)
 
-    # `cert` exits 0 when the CNF is certified and 1 when it is not. Exit 2
+    # `essential` exits 0 when the CNF is certified and 1 when it is not. Exit 2
     # (an errored test) means the suite itself broke.
     result[:status].exit_code.should be < 2
 
@@ -29,16 +30,17 @@ module ExampleCNFValidation
     ShellCmd.cnf_uninstall()
   end
 
-  # Installs the CNF and runs the workload suite: the score is reported,
-  # failed tests are acceptable, an errored test is not. `skip` leaves tests
-  # out of this run, for a CNF whose whole suite does not fit one CI job; the
-  # spec runs them with `tests` in a job of their own.
+  # Installs the CNF and runs the workload suite: it passes when enough tests
+  # pass to meet the essential threshold's ratio, so failed tests are acceptable
+  # up to that point; an errored test never is. `skip` leaves tests out of this
+  # run, for a CNF whose whole suite does not fit one CI job; the spec runs them
+  # with `tests` in a job of their own.
   def self.workload(config : String, skip : Array(String) = [] of String)
     ShellCmd.cnf_install("--cnf-config #{config} --timeout 1800")
     skips = skip.map { |test| " --skip #{test}" }.join
     result = ShellCmd.run_testsuite("workload#{skips}", cmd_prefix: PRODUCTION_ENV)
 
-    # `workload` exits 0 when every test passed and 1 when some failed. Exit 2
+    # `workload` exits 0 when its threshold is met and 1 when it is not. Exit 2
     # (an errored test) means the suite itself broke.
     result[:status].exit_code.should be < 2
 
