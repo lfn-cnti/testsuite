@@ -120,7 +120,7 @@ scored_task "selinux_options",
 
     if check_failures.size == 0
       # No seLinuxOptions at all: nothing escalatory is configured, which is
-      # exactly what certification asks for.
+      # exactly what this test asks for.
       result.passed("Pods do not set seLinuxOptions")
     else
       failures = Kyverno.filter_failures_for_cnf_resources(resource_keys, disallow_failures)

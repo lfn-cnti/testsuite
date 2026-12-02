@@ -127,7 +127,7 @@ The chart is deployed automatically through the provided `cnti-testsuite.yaml`.
 
 # Running CNF Tests
 
-To run CNF certification tests:
+To run CNF validation tests:
 
 ```bash
 cnti-testsuite cert
@@ -181,7 +181,7 @@ This example is intended as a **reference CNF deployment** for testing purposes 
   - The UPF requires kernel-level networking features such as IP forwarding (`net.ipv4.ip_forward`, `net.ipv4.conf.all.forwarding`)
   - Without enabling these unsafe sysctls (e.g. via `allowedUnsafeSysctls` in kind), UPF pods fail to start with `SysctlForbidden` errors.
 
-- **CNTi certification test results**
+- **CNTi validation test results**
   - The following tests are observed to fail:
 
     - `non_root_containers`

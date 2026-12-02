@@ -5,7 +5,7 @@ describe "OCUDU validation" do
     ShellCmd.run_testsuite("setup")
   end
 
-  it "should successfully install and pass certification tests for OCUDU", tags: ["ocudu_cert"] do
+  it "should successfully install OCUDU and pass the essential tests", tags: ["ocudu_cert"] do
     ExampleCNFValidation.cert("./example-cnfs/ocudu/cnti-testsuite.yaml")
   end
 

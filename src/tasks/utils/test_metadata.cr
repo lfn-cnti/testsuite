@@ -11,8 +11,8 @@ module CNFManager
     end
   end
 
-  # How much a test counts. This is certification policy - essential tests are
-  # what `cert` certifies against - and it decides the point value, so no test
+  # How much a test counts. This is suite policy - essential tests are what the
+  # essential suite validates against - and it decides the point value, so no test
   # restates its own score. Normal is the default, so only the tests that carry
   # a policy decision - essential or bonus - say anything about their type.
   enum TestType
@@ -96,7 +96,7 @@ module CNFManager
       end
     end
 
-    # The tag vocabulary the rest of the suite speaks: cert selects tests by
+    # The tag vocabulary the rest of the suite speaks: a suite selects tests by
     # tag, scores are totalled by tag, and group criteria name a tag as their
     # scope. The category tag is the aggregate that runs the test.
     def self.tags_for(name : String) : Array(String)
@@ -109,8 +109,8 @@ module CNFManager
       end
       result << metadata.scope.to_tag
       result << metadata.type.to_tag
-      # Every essential test is a cert test and vice versa; cert selection reads
-      # the tag, so emit it rather than making callers know they are the same.
+      # Every essential test is selected by the `cert` alias too; selection
+      # reads the tag, so emit it rather than making callers know they are the same.
       result << "cert" if metadata.type.essential?
       result
     end
@@ -118,6 +118,12 @@ module CNFManager
     def self.by_tag(tag : String) : Array(String)
       wanted = tag.strip
       @@tests.keys.select { |name| tags_for(name).includes?(wanted) }
+    end
+
+    def self.essential_pass_ratio : Float64
+      count = by_tag("essential").size
+      return 1.0 if count.zero?
+      ESSENTIAL_PASSED_THRESHOLD.to_f / count
     end
   end
 end
