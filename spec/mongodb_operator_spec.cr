@@ -8,7 +8,7 @@ describe "MongoDB operator validation" do
     ShellCmd.run_testsuite("setup")
   end
 
-  # Not certified yet: 13 of 19 essential tests pass with the operator's
+  # Not validated yet: 13 of 19 essential tests pass with the operator's
   # 1.13.0 chart. The fixes are open upstream (mongodb/mongodb-kubernetes#1698,
   # #1699 and #1700, 16 of 19 with all three); until then the run must reach a
   # verdict without an errored test.

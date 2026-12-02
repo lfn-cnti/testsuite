@@ -10,7 +10,7 @@ module CNFManager
   #                   run's own max_passed would shrink when tests are skipped or
   #                   excluded, so a ratio over it could be met by running less.
   #                   Counting against the declared set means a skipped test
-  #                   counts against you, which for a certification bar is the
+  #                   counts against you, which for a validation bar is the
   #                   honest reading: not verified is not passed.
   #   max_failed      how many tests in scope may fail; nil for no limit, which
   #                   is how a group says its other thresholds already account

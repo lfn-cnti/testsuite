@@ -11,8 +11,8 @@ module CNFManager
     end
   end
 
-  # How much a test counts. This is certification policy - essential tests are
-  # what `essential` certifies against - and it decides the point value, so no test
+  # How much a test counts. This is suite policy - essential tests are what the
+  # essential suite validates against - and it decides the point value, so no test
   # restates its own score. Normal is the default, so only the tests that carry
   # a policy decision - essential or bonus - say anything about their type.
   enum TestType

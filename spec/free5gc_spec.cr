@@ -13,7 +13,7 @@ describe "free5GC validation" do
     ShellCmd.run_testsuite("setup")
   end
 
-  it "should successfully install and pass certification tests for free5GC", tags: ["free5gc_cert"] do
+  it "should successfully install free5GC and pass the essential tests", tags: ["free5gc_cert"] do
     ExampleCNFValidation.cert("./example-cnfs/free5gc/cnti-testsuite.yaml")
   end
 

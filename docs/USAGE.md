@@ -474,8 +474,8 @@ Their exit codes can still differ because `workload` also runs non-essential tes
 example, a non-essential error makes `workload` exit 2 even if the essential threshold
 passed, while an essential-only run would not execute it). On runs without `--strict`,
 both leave failures to that threshold rather than failing on the first one; with
-`--strict`, the run stops on the first failed test (exit 1) before the group criterion
-is evaluated.
+`--strict`, the run stops on the first failed or errored test before the group
+criterion is evaluated (exit 1 for a failure, exit 2 for an error).
 
 Each evaluated group is recorded under `summary.criteria` in evaluation order:
 

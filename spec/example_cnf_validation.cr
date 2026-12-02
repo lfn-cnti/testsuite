@@ -10,7 +10,7 @@ module ExampleCNFValidation
   PRODUCTION_ENV = "env -u CNTI_TESTSUITE_ENV"
 
   # Installs the CNF, runs the essential suite through its `cert` alias and
-  # requires the CNF to be certified.
+  # requires the CNF to pass the essential suite.
   # With `require_pass: false`, for an example kept to exercise the suite while
   # its upstream fixes are pending, a failing verdict is accepted too; an
   # errored test never is.
@@ -18,12 +18,12 @@ module ExampleCNFValidation
     ShellCmd.cnf_install("--cnf-config #{config} --timeout 1800")
     result = ShellCmd.run_testsuite("cert", cmd_prefix: PRODUCTION_ENV)
 
-    # `essential` exits 0 when the CNF is certified and 1 when it is not. Exit 2
+    # `essential` exits 0 when the CNF validates and 1 when it does not. Exit 2
     # (an errored test) means the suite itself broke.
     result[:status].exit_code.should be < 2
 
     # The verdict line, not a hard-coded test count: the essential set can
-    # change size without the CNF losing its certification.
+    # change size without changing the validation verdict.
     verdict = require_pass ? "PASSED" : "(PASSED|FAILED)"
     result[:output].should match(/^Cert: #{verdict} \(\d+ of \d+ essential tests passed, threshold \d+\)/m)
   ensure
