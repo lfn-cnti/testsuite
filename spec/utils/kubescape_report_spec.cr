@@ -165,4 +165,14 @@ describe "Kubescape report parsing" do
     credentials[:findings].map { |f| f[:reason] }.should eq(["key db_password holds a value (data[db_password])", "data[gone]"])
     Kubescape.credential_findings(nil, ["spec.containers[0].env[0].name"])[:findings].map { |f| f[:reason] }.should eq(["spec.containers[0].env[0].name"])
   end
+
+  it "names the container a path refers to in a Pod, a Deployment and a CronJob", tags: ["points"] do
+    pod = JSON.parse(%({"kind": "Pod", "spec": {"containers": [{"name": "app"}, {"name": "sidecar"}]}}))
+    Kubescape::TestResource.container_named_by(pod, "spec.containers[1].securityContext.runAsNonRoot").should eq("sidecar")
+    deployment = JSON.parse(%({"kind": "Deployment", "spec": {"template": {"spec": {"initContainers": [{"name": "init"}], "containers": [{"name": "app"}]}}}}))
+    Kubescape::TestResource.container_named_by(deployment, "spec.template.spec.initContainers[0].securityContext").should eq("init")
+    cronjob = JSON.parse(%({"kind": "CronJob", "spec": {"jobTemplate": {"spec": {"template": {"spec": {"containers": [{"name": "task"}]}}}}}}))
+    Kubescape::TestResource.container_named_by(cronjob, "spec.jobTemplate.spec.template.spec.containers[0].securityContext.runAsNonRoot").should eq("task")
+    Kubescape::TestResource.container_named_by(cronjob, "spec.jobTemplate.spec.template.spec.securityContext.runAsNonRoot").should be_nil
+  end
 end

@@ -6,6 +6,7 @@ require "totem"
 require "../utils/utils.cr"
 require "../utils/sbom_detection.cr"
 require "../utils/pod_security.cr"
+require "../utils/static_owner.cr"
 
 desc "CNF containers should be isolated from one another and the host.  The CNF Test suite uses tools like Sysdig Inspect and gVisor"
 category_task "security", [
@@ -644,6 +645,27 @@ end
 # The effective uid and gid of each running container's first process, by
 # container name, read from /proc on the node through cluster-tools. A
 # container that is not running is absent.
+# The owner a flagged container would run as when no process of it could be
+# observed (#2898): from its live workload's pod spec and its image's
+# configured User, which is read once per image. When the workload or the
+# container cannot be read, the owner is unknown and says why.
+def static_container_owner(kind : String, name : String, namespace : String?, container : String,
+                           image_users : Hash(String, NamedTuple(user: String?, error: String?))) : StaticOwner::Owner
+  return StaticOwner.unreadable("the workload, which has no namespace") unless namespace
+  workload = KubectlClient::Get.resource(kind, name, namespace)
+  pod_spec = KubectlClient::Get.pod_spec_of(workload)
+  return StaticOwner.unreadable("the workload, whose pod spec could not be read") unless pod_spec
+  all = (pod_spec["containers"]?.try(&.as_a?) || [] of JSON::Any) + (pod_spec["initContainers"]?.try(&.as_a?) || [] of JSON::Any)
+  spec = all.find { |c| c["name"]?.try(&.as_s?) == container }
+  return StaticOwner.unreadable("the workload, which has no container #{container}") unless spec
+  image = spec["image"]?.try(&.as_s?)
+  lookup = image ? (image_users[image] ||= ClusterTools.image_config_user(image)) : {user: nil, error: "the container names no image"}
+  StaticOwner.owner(spec, pod_spec, lookup[:user], lookup[:error])
+rescue ex : KubectlClient::ShellCMD::K8sClientCMDException
+  Log.for("static_container_owner").warn { "#{kind} #{name} container #{container}: #{ex.message}" }
+  StaticOwner.unreadable("the workload, which could not be read (#{ex.message})")
+end
+
 def observed_container_owners(kind : String, name : String, namespace : String?) : Hash(String, NamedTuple(uid: Int64, gid: Int64))
   owners = {} of String => NamedTuple(uid: Int64, gid: Int64)
   return owners unless namespace
@@ -683,15 +705,39 @@ scored_task "non_root_containers",
     # Kubescape reads the manifest: a container that declares no user "may run
     # as root". Only the running process shows whether it does, so every
     # flagged container is checked on its node before it counts as a failure.
+    # A container no running process can be observed for (an init container,
+    # a CronJob's or a completed Job's, one not ready) is judged from what can
+    # be read instead (#2898): its securityContext, its pod's, then its image's
+    # configured User. Root fails, non-root is noted as undeclared, and one
+    # whose group cannot be known is listed as not inspected.
     root_found = false
     undeclared = [] of String
+    not_inspected = [] of String
+    image_users = {} of String => NamedTuple(user: String?, error: String?)
     test_report.failed_resources.each do |r|
       owners = observed_container_owners(r.kind, r.name, r.namespace)
       paths_by_container = r.paths.group_by { |path| r.container_for(path) }
       paths_by_container.each do |container, paths|
+        reasons = paths.map { |path| r.reason_for(path) }.join(", ")
         owner = container ? owners[container]? : nil
         if owner && owner[:uid] != 0 && owner[:gid] != 0
-          undeclared << "#{r.kind} #{r.name} container #{container} runs as uid #{owner[:uid]} gid #{owner[:gid]} but the manifest does not say so: #{paths.map { |path| r.reason_for(path) }.join(", ")}"
+          undeclared << "#{r.kind} #{r.name} container #{container} runs as uid #{owner[:uid]} gid #{owner[:gid]} but the manifest does not say so: #{reasons}"
+          next
+        end
+        static = (container && !owner) ? static_container_owner(r.kind, r.name, r.namespace, container, image_users) : nil
+        if static
+          verdict = StaticOwner.verdict(static)
+          if verdict.non_root?
+            undeclared << "#{r.kind} #{r.name} container #{container} would run as uid #{static.uid} gid #{static.gid} (not observed; from #{static.source}) but the manifest does not say so: #{reasons}"
+            next
+          elsif verdict.unknown?
+            not_inspected << "#{r.kind} #{r.name} container #{container}: not observed, and its user and group cannot be known from #{static.source}"
+            next
+          end
+          root_found = true
+          paths.each do |path|
+            result.add_impacted_resource(r.kind, r.name, r.namespace, container: container, reason: "not observed; would run as uid #{static.uid} gid #{static.gid}, from #{static.source}; #{r.reason_for(path)}")
+          end
           next
         end
         root_found = true
@@ -706,8 +752,9 @@ scored_task "non_root_containers",
       end
     end
 
+    not_inspected.each { |line| result.append_description("Not inspected: #{line}") }
     unless undeclared.empty?
-      result.append_description("Observed as non-root but not declared:\n#{undeclared.join("\n")}")
+      result.append_description("Non-root but not declared:\n#{undeclared.join("\n")}")
       result.append_remediation("Declare it: set runAsNonRoot: true and runAsGroup under the securityContext, so the kubelet refuses the container if a later image runs as root.")
     end
     if root_found

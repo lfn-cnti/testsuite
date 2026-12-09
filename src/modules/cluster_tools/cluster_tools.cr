@@ -448,12 +448,30 @@ module ClusterTools
   def self.official_content_digest_by_image_name(image_name)
     Log.debug { "official_content_digest_by_image_name: #{image_name}"}
 
-    result = exec("skopeo inspect #{skopeo_creds} docker://#{image_name}")
+    result = exec("skopeo inspect #{skopeo_creds} #{Process.quote_posix("docker://#{image_name}")}")
     response = result[:output]
     if result[:status].success? && !response.empty?
       return JSON.parse(response)
     end
     JSON.parse(%({}))
+  end
+
+  # The User an image is configured to run as ("" for none, so root), read
+  # from its registry by skopeo on a cluster-tools pod. When the image's
+  # configuration cannot be read (a private registry, no network), user is nil
+  # and error carries skopeo's reason. The image name comes from the CNF's
+  # manifest, so it is quoted: the command runs through a shell on the suite's
+  # host.
+  def self.image_config_user(image_name : String) : NamedTuple(user: String?, error: String?)
+    result = exec("skopeo inspect --config #{skopeo_creds} #{Process.quote_posix("docker://#{image_name}")}")
+    unless result[:status].success? && !result[:output].empty?
+      reason = result[:error].to_s.lines.map(&.strip).reject(&.empty?).last? || "skopeo returned no configuration"
+      return {user: nil, error: reason}
+    end
+    {user: JSON.parse(result[:output]).dig?("config", "User").try(&.as_s?) || "", error: nil}
+  rescue ex
+    Log.warn { "image_config_user #{image_name}: #{ex.message}" }
+    {user: nil, error: ex.message}
   end
 
   # The registry credentials skopeo is given, from DOCKERHUB_USERNAME and
