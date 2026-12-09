@@ -601,6 +601,18 @@ describe CntiTestSuite do
     end
   end
 
+  it "'hardcoded_ip_addresses_in_k8s_runtime_configuration' should scan past a resource that contains a NOTES: line", tags: ["ip_addresses"] do
+    begin
+      ShellCmd.cnf_install("--cnf-config ./sample-cnfs/sample-notes-before-ip --skip-wait-for-install")
+      result = ShellCmd.run_testsuite("hardcoded_ip_addresses_in_k8s_runtime_configuration")
+      result[:status].exit_code.should eq(1)
+      (/(FAILED).*(Hard-coded IP addresses found in the runtime K8s configuration)/ =~ result[:output]).should_not be_nil
+      (/impacted: Deployment\/notes-before-ip in notes-before-ip: hard-coded IP 10\.20\.30\.40 at line \d+:/ =~ result[:output]).should_not be_nil
+    ensure
+      result = ShellCmd.cnf_uninstall()
+    end
+  end
+
   it "'hardcoded_ip_addresses_in_k8s_runtime_configuration' should pass when no ip addresses are found in the K8s configuration", tags: ["ip_addresses"] do
     begin
       ShellCmd.cnf_install("--cnf-config ./sample-cnfs/sample_coredns/cnti-testsuite.yaml --skip-wait-for-install")

@@ -295,8 +295,11 @@ scored_task "hardcoded_ip_addresses_in_k8s_runtime_configuration",
       end
     end
 
+    # Every line is read to the end of the manifest. It holds the installed
+    # resources only (helm get manifest, the applied manifests), never Helm's
+    # release notes, so a "NOTES:" line belongs to a resource and must not end
+    # the scan (#2898).
     lines.each_with_index do |line, index|
-      break if line.matches?(/NOTES:/)
       next if file_lines.includes?(index + 1) || unscanned_lines.includes?(index + 1)
       record.call(index + 1, line)
     end
