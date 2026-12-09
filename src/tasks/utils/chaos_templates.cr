@@ -75,7 +75,8 @@ class ChaosTemplates
       @deployment_label : String,
       @deployment_label_value : String,
       @target_container : String = "",
-      @container_path : String = "/var/lib/containerd/io.containerd.grpc.v1.cri/containers/"
+      @container_path : String = "/var/lib/containerd/io.containerd.grpc.v1.cri/containers/",
+      @ephemeral_storage_mebibytes : Int32 = LitmusManager::DISK_FILL_MEBIBYTES
     )
     end
     ECR.def_to_s("src/templates/chaos_templates/disk_fill.yml.ecr")

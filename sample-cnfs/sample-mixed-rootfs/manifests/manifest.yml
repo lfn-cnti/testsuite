@@ -1,7 +1,9 @@
 # A pod whose FIRST container mounts a read-only root file system and whose
 # second one is writable. disk_fill and pod_io_stress must inject their fault
 # into the writable container rather than into the first one, which litmus
-# would pick by default and fail on with "Read-only file system".
+# would pick by default and fail on with "Read-only file system". The writable
+# container has an ephemeral-storage limit, so disk_fill fills 80 % of it; the
+# no-limit Deployment's container has none, so disk_fill writes a fixed size.
 ---
 apiVersion: v1
 kind: Namespace
@@ -39,3 +41,26 @@ spec:
         resources:
           limits:
             ephemeral-storage: 100Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: no-limit
+  namespace: mixed-rootfs
+  labels:
+    app: no-limit
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: no-limit
+  template:
+    metadata:
+      labels:
+        app: no-limit
+    spec:
+      containers:
+      - name: writable
+        # renovate: datasource=docker depName=busybox
+        image: busybox:1.36
+        command: ["/bin/sleep", "2147483647"]

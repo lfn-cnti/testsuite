@@ -11,14 +11,17 @@ describe "Resilience Disk Fill Chaos" do
   end
 
 
-  it "'disk_fill' A 'Good' CNF should not crash when disk fill occurs", tags: ["disk_fill"]  do
+  it "'disk_fill' does not test a container without /home, where litmus writes its file", tags: ["disk_fill"]  do
     begin
+      # The coredns image is built from scratch: it has no /home, so litmus's
+      # helper cannot create its file there and nothing would be filled.
       ShellCmd.cnf_install("--cnf-config sample-cnfs/sample-coredns-cnf/cnti-testsuite.yaml --skip-wait-for-install")
       result = ShellCmd.run_testsuite("disk_fill")
       result[:status].success?.should be_true
-      (/(PASSED).*(disk_fill chaos test passed)/ =~ result[:output]).should_not be_nil
-      (/> Litmus disk-fill on Deployment\/coredns-coredns in cnti-default: verdict Pass; target (deployment coredns-coredns|pod coredns-coredns-\S+) \((targeted|reverted)\)/ =~ result[:output]).should_not be_nil
-      verify_task_result("disk_fill", "passed")
+      (/(SKIPPED).*(disk_fill: 1 of 1 workload\(s\) not tested)/ =~ result[:output]).should_not be_nil
+      result[:output].should contain("Deployment/coredns-coredns in cnti-default: not tested, container coredns has no /home directory, where Litmus's disk-fill helper writes its file")
+      result[:output].should_not contain("Litmus disk-fill on Deployment/coredns-coredns")
+      verify_task_result("disk_fill", "skipped")
     rescue ex
       # Raise back error to ensure test fails.
       # The ensure block will uninstall the CNF and Litmus.
@@ -57,6 +60,13 @@ describe "Resilience Disk Fill Chaos" do
       result = ShellCmd.run_testsuite("disk_fill")
       result[:status].success?.should be_true
       (/(PASSED).*(disk_fill chaos test passed)/ =~ result[:output]).should_not be_nil
+      # The size each fill is given, read from the running pods: 80 % of a
+      # limit, or a fixed size without one, which litmus otherwise leaves at 0.
+      result[:output].should contain("Deployment/mixed-rootfs in mixed-rootfs: container writable has an ephemeral-storage limit of 100Mi, disk_fill fills 80 % of it")
+      result[:output].should contain("Deployment/no-limit in mixed-rootfs: container writable has no ephemeral-storage limit, disk_fill writes 500 MiB into it")
+      (/> Litmus disk-fill on Deployment\/mixed-rootfs in mixed-rootfs: verdict Pass/ =~ result[:output]).should_not be_nil
+      (/> Litmus disk-fill on Deployment\/no-limit in mixed-rootfs: verdict Pass/ =~ result[:output]).should_not be_nil
+      result[:output].should_not contain("removed the partly written")
       verify_task_result("disk_fill", "passed")
     ensure
       result = ShellCmd.cnf_uninstall()

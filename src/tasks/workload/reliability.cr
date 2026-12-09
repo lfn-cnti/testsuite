@@ -136,6 +136,7 @@ def chaos_resource_test(args, config, result, task_name : String, check_containe
   tested = 0
   # Denials left by a test that ended before its verdict are not this test's.
   LitmusManager.take_helper_denials
+  LitmusManager.take_not_tested
   passed = CNFManager.workload_resource_test(args, config, check_containers) do |resource, target, volumes|
     unless LITMUS_APPKINDS.includes?(resource[:kind].downcase)
       message = "#{resource[:kind]}/#{resource[:name]} in #{resource[:namespace]}: litmus cannot target a #{resource[:kind]}, #{task_name} is not applicable to it"
@@ -196,10 +197,12 @@ end
 # so neither pass nor fail is its own; the details say why, #2731), failed
 # when an experiment failed, not applicable when the cluster denied litmus's
 # helper pod for a workload (nothing was injected there, so a pass would
-# claim more than was tested, #2938), otherwise passed.
+# claim more than was tested, #2938), skipped when the fault could not be
+# applied to a workload for a reason of Litmus's own, otherwise passed.
 def chaos_verdict(result, task_name : String, passed : Bool, tested : Int32, passed_message : String? = nil)
   skipped = LitmusManager.take_skipped
   denied = LitmusManager.take_helper_denials
+  not_tested = LitmusManager.take_not_tested
   if tested == 0
     result.na("#{task_name} not applicable: no Deployment, StatefulSet or DaemonSet for litmus to target")
   elsif !skipped.empty?
@@ -208,6 +211,8 @@ def chaos_verdict(result, task_name : String, passed : Bool, tested : Int32, pas
     result.failed("#{task_name} chaos test failed")
   elsif !denied.empty?
     result.na("#{task_name} not applicable: the cluster denies litmus's helper pod, nothing was injected on #{denied.size} of #{tested} workload(s): #{denied.first}")
+  elsif !not_tested.empty?
+    result.skipped("#{task_name}: #{not_tested.size} of #{tested} workload(s) not tested: #{not_tested.first}")
   else
     result.passed(passed_message || "#{task_name} chaos test passed")
   end
@@ -453,7 +458,24 @@ scored_task "disk_fill",
         next true
       end
 
+      # litmus-go's helper writes its file into /home, a path fixed in the
+      # helper: a container without it, such as a scratch or distroless
+      # image, gets no load, and that is Litmus's limit, not the CNF's. The
+      # size comes from the running pod, whose limit a LimitRange can set.
+      workload = "#{resource[:kind]}/#{resource[:name]} in #{resource[:namespace]}"
+      probe = LitmusManager.disk_fill_target(resource, app_namespace, target_container)
+      if probe.has_home == false
+        LitmusManager.record_not_tested(workload, "container #{target_container} has no #{LitmusManager::DISK_FILL_DIRECTORY} directory, where Litmus's disk-fill helper writes its file", t.name, result)
+        next true
+      end
+      probe.notes.each { |note| result.append_description("#{workload}: #{note}; the fault is injected, filling 80 % of the limit, or #{LitmusManager::DISK_FILL_MEBIBYTES} MiB without one") }
+      if probe.limit_known && probe.limit.nil?
+        result.append_description("#{workload}: container #{target_container} has no ephemeral-storage limit, #{t.name} writes #{LitmusManager::DISK_FILL_MEBIBYTES} MiB into it")
+      elsif (limit = probe.limit)
+        result.append_description("#{workload}: container #{target_container} has an ephemeral-storage limit of #{limit}, #{t.name} fills 80 % of it")
+      end
       injected += 1
+
       test_passed = true
       if test_passed
         LitmusManager.install_fault("disk-fill", app_namespace, t.name)
@@ -477,9 +499,21 @@ scored_task "disk_fill",
         ).to_s
         chaos_template_path = File.join(CNF_TEMP_FILES_DIR, "#{chaos_experiment_name}-chaosengine.yml")
         File.write(chaos_template_path, template)
-        KubectlClient::Apply.file(chaos_template_path)
-        LitmusManager.wait_for_test(test_name, chaos_experiment_name, args, namespace: app_namespace)
-        test_passed = LitmusManager.check_chaos_verdict(chaos_result_name, chaos_experiment_name, args, namespace: app_namespace, result: result, target: "#{resource[:kind]}/#{resource[:name]} in #{resource[:namespace]}")
+        # A fill litmus does not revert stays in the container: its removal
+        # is registered while the fault can leave it, and runs whatever way
+        # the experiment ends.
+        fill_cleanup = "#{LitmusManager::DISK_FILL_FILE} in container #{target_container} of #{workload}"
+        RunStop.register(fill_cleanup) { LitmusManager.remove_disk_fill_leftovers(resource, app_namespace, target_container); nil }
+        begin
+          KubectlClient::Apply.file(chaos_template_path)
+          LitmusManager.wait_for_test(test_name, chaos_experiment_name, args, namespace: app_namespace)
+          test_passed = LitmusManager.check_chaos_verdict(chaos_result_name, chaos_experiment_name, args, namespace: app_namespace, result: result, target: workload,
+            not_tested_reason: ->LitmusManager.disk_fill_missing_directory(String))
+        ensure
+          removed = LitmusManager.remove_disk_fill_leftovers(resource, app_namespace, target_container)
+          RunStop.done(fill_cleanup)
+          result.append_description("#{workload}: removed the partly written #{LitmusManager::DISK_FILL_FILE} Litmus left in container #{target_container} of pod #{removed.join(", ")}") unless removed.empty?
+        end
       end
 
       test_passed

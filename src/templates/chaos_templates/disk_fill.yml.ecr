@@ -18,20 +18,21 @@ spec:
       spec:
         components:
           env:
-            # specify the fill percentage according to the disk pressure required
-            #- name: EPHEMERAL_STORAGE_MEBIBYTES
-              #value: '500'
             - name: TOTAL_CHAOS_DURATION
               value: '60'
             - name: CHAOS_INTERVAL
               value: '10'
-            - name: DISK_FILL_PERCENTAGE
+            # share of the target container's ephemeral-storage limit to fill
+            - name: FILL_PERCENTAGE
               value: '80'
+            # size to fill when the target container has no ephemeral-storage
+            # limit; litmus ignores it when there is one, and fills nothing
+            # when it is empty or 0
+            - name: EPHEMERAL_STORAGE_MEBIBYTES
+              value: '<%= @ephemeral_storage_mebibytes %>'
             # empty means the pod's first container, which may be read-only
             - name: TARGET_CONTAINER
               value: '<%= @target_container %>'
-            #- name: FILL_PERCENTAGE
-            #  value: ''
             # the runtime's directory of containers on the node (#2826)
             - name: CONTAINER_PATH
               value: '<%= @container_path %>'
