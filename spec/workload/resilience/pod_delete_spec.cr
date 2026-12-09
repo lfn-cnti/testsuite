@@ -83,6 +83,25 @@ describe "Resilience pod delete Chaos" do
     end
   end
 
+  it "'pod_delete' runs one experiment per workload, not one per container", tags: ["pod_delete"] do
+    begin
+      # One Deployment with two containers (#2897).
+      ShellCmd.cnf_install("--cnf-config sample-cnfs/sample-mixed-rootfs/cnti-testsuite.yaml")
+      result = ShellCmd.run_testsuite("pod_delete")
+      result[:status].success?.should be_true
+      verify_task_result("pod_delete", "passed")
+      yaml = YAML.parse(File.read(CNFManager::Points::Results.latest))
+      item = yaml["items"].as_a.find { |i| i["name"].as_s == "pod_delete" }.not_nil!
+      runs = item["details"].as_a.map(&.as_s).count { |d| d =~ /^Litmus pod-delete on Deployment\/mixed-rootfs in mixed-rootfs: verdict/ }
+      runs.should eq(1)
+    ensure
+      result = ShellCmd.cnf_uninstall()
+      result[:status].success?.should be_true
+      result = ShellCmd.run_testsuite("setup:uninstall_litmus")
+      result[:status].success?.should be_true
+    end
+  end
+
   after_all do
     result = ShellCmd.run_testsuite("uninstall_all")
   end
