@@ -1115,7 +1115,7 @@ scored_task "service_discovery",
     elsif task_response
       result.passed("Every workload resource of the CNF is exposed by a Service")
     else
-      result.append_remediation("Expose each workload through a Service whose selector matches its pod labels; a workload that is reached only through the host network or a secondary interface can declare that as a documented exception.")
+      result.append_remediation("Expose each workload that serves traffic through a Service whose selector matches its pod labels. A workload that serves no ports, or is reached only through the host network or a secondary interface, fails this test when no Service selects its pods: record the failure as a known result (cnti-testsuite compare --expected FILE, or the expected_results input of the CNTi GitHub Action and GitLab component), or leave the test out with --skip service_discovery. A known result covers the whole test, so check the details of later runs for other workloads.")
       result.failed("#{unexposed} workload resource(s) of the CNF are not exposed by a Service")
     end
   end
