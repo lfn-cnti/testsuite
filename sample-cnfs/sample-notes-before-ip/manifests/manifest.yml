@@ -1,0 +1,43 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: notes-before-ip
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+---
+# A ConfigMap whose file has a line starting with "NOTES:", as a README or a
+# changelog shipped as configuration may.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notes-before-ip
+  namespace: notes-before-ip
+data:
+  README.md: |
+    # The service
+    NOTES: run with at least two replicas.
+---
+# After it, a Deployment that hard-codes an address in its environment.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notes-before-ip
+  namespace: notes-before-ip
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: notes-before-ip
+  template:
+    metadata:
+      labels:
+        app: notes-before-ip
+    spec:
+      containers:
+      - name: app
+        image: busybox:1.36
+        command: ["sh", "-c", "sleep 2147483647"]
+        env:
+        - name: UPSTREAM
+          value: "10.20.30.40"
