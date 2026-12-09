@@ -18,6 +18,11 @@ spec:
       spec:
         components:
           env:
+            # Litmus checks that the targeted pods are running and ready before
+            # and after the fault only with this on; the fault definitions turn
+            # it off, so without it Pass means only that the fault ran (#2897).
+            - name: DEFAULT_HEALTH_CHECK
+              value: 'true'
             # Enter the amount of memory in megabytes to be consumed by the application pod
             #TODO: Temp Fix, mem hardcode to made dynamic. 
             - name: MEMORY_CONSUMPTION

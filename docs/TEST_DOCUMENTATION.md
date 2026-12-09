@@ -970,7 +970,7 @@ A mitigation strategy (in this case keep the timeout i.e., access latency low) c
 <summary>How the test works in detail</summary>
 
 * **Scope**: the fault adds 60 s of latency (`NETWORK_LATENCY` 60000 ms) to the egress traffic on `eth0` of the target container for 60 s.
-* **Verdicts**: Litmus's verdict, as described in [Chaos tests](#chaos-tests): this fault does not check the CNF's pods, so a pass means the latency was injected and the experiment completed.
+* **Verdicts**: Litmus's verdict, as described in [Chaos tests](#chaos-tests): before and after the fault Litmus checks that the targeted pods are running and their containers ready, waiting up to 180 seconds, and the run fails when they are not.
 * **Common rules**: [Chaos tests](#chaos-tests).
 
 </details>
@@ -1005,7 +1005,7 @@ Ensure that your CNF is resilient and doesn't stall when heavy IO causes a degra
 
 * **Scope**: the fault writes into a writable container of the workload, the first whose root file system is not read-only, until 80 % of that container's ephemeral-storage limit is used (Litmus's `FILL_PERCENTAGE`), and holds it for 60 s. A container without an ephemeral-storage limit gets 500 MiB written instead (Litmus's `EPHEMERAL_STORAGE_MEBIBYTES`). The limit is read from a running pod, so one a namespace's LimitRange sets counts, and the details give each container's size. Litmus writes its file to `/home/diskfill` in the container, a path fixed in its helper, and the suite removes that file when a failed fill leaves it behind.
 * **Configuration**: the fault fills the target container's directory under the container runtime's root on the node, which the suite finds for the detected runtime (containerd, CRI-O, docker; k3s, RKE2 and microk8s paths included) and names in the details; `CNTI_TESTSUITE_CONTAINER_PATH` overrides it. The test is not applicable when the runtime is unsupported or the directory is not found.
-* **Verdicts**: a workload whose containers all mount a read-only root file system cannot be filled at all, which is the property this fault probes, so it passes without the fault and the reason is in the details; when every workload is like that, the test passes saying so. A target container without a `/home` directory, such as one from a scratch or distroless image, cannot be filled by Litmus, and a run in which Litmus could not create its file there loaded nothing: either way the workload is not tested, with the reason in the details, and the test is skipped unless another workload fails. Any other failure of the fill, such as a full disk or a target that dies under the load, fails the workload. Otherwise Litmus's verdict, as described in [Chaos tests](#chaos-tests): this fault does not check the CNF's pods.
+* **Verdicts**: a workload whose containers all mount a read-only root file system cannot be filled at all, which is the property this fault probes, so it passes without the fault and the reason is in the details; when every workload is like that, the test passes saying so. A target container without a `/home` directory, such as one from a scratch or distroless image, cannot be filled by Litmus, and a run in which Litmus could not create its file there loaded nothing: either way the workload is not tested, with the reason in the details, and the test is skipped unless another workload fails. Any other failure of the fill, such as a full disk or a target that dies under the load, fails the workload. Otherwise Litmus's verdict, as described in [Chaos tests](#chaos-tests): before and after the fault Litmus checks that the targeted pods are running and their containers ready, waiting up to 180 seconds, and the run fails when they are not.
 * **Common rules**: [Chaos tests](#chaos-tests).
 
 </details>
@@ -1079,7 +1079,7 @@ Set a memory request and limit on every container, sized from what the workload 
 <summary>How the test works in detail</summary>
 
 * **Scope**: the fault runs a process that takes 80 MB (`MEMORY_CONSUMPTION`) in the target container for 60 s. Where the container has a memory limit, the stress counts against it and can constrain the container's own process; without one, it takes memory from the node.
-* **Verdicts**: Litmus's verdict, as described in [Chaos tests](#chaos-tests): this fault does not check the CNF's pods, so a pass means the stress ran and the experiment completed.
+* **Verdicts**: Litmus's verdict, as described in [Chaos tests](#chaos-tests): before and after the fault Litmus checks that the targeted pods are running and their containers ready, waiting up to 180 seconds, and the run fails when they are not.
 * **Common rules**: [Chaos tests](#chaos-tests).
 
 </details>
@@ -1115,7 +1115,7 @@ Ensure that your CNF is resilient to continuous and heavy disk IO load and can m
 <summary>How the test works in detail</summary>
 
 * **Scope**: the fault writes to the root file system of a writable container of the workload, the first whose root file system is not read-only, up to 50 % of its free space (`FILESYSTEM_UTILIZATION_PERCENTAGE`), for 120 s.
-* **Verdicts**: a workload whose containers all mount a read-only root file system cannot be stressed at all, which is the property this fault probes, so it passes without the fault and the reason is in the details; when every workload is like that, the test passes saying so. Otherwise Litmus's verdict, as described in [Chaos tests](#chaos-tests): this fault does not check the CNF's pods.
+* **Verdicts**: a workload whose containers all mount a read-only root file system cannot be stressed at all, which is the property this fault probes, so it passes without the fault and the reason is in the details; when every workload is like that, the test passes saying so. Otherwise Litmus's verdict, as described in [Chaos tests](#chaos-tests): before and after the fault Litmus checks that the targeted pods are running and their containers ready, waiting up to 180 seconds, and the run fails when they are not.
 * **Verdicts**: on a memory-backed root file system (a `tmpfs`, such as containerd's root on a kind node's `/tmp`) there is no disk I/O to stress: the file is charged to the container's memory limit as `shmem`, so a write would stress memory and a pass would say nothing about I/O. Such a workload is not injected and the reason is in the details; the test is not applicable when no workload could be injected for that reason. When the file system type cannot be probed, the fault is injected and the failed probe is in the details.
 * **Side effects**: afterwards the suite deletes the resources of Kubernetes' `all` category (pods, services, deployments, replica sets, jobs and the like) labeled `app.kubernetes.io/part-of=litmus` in the `default` namespace. Service accounts, RBAC and Litmus's custom resources are not in that category and stay.
 * **Common rules**: [Chaos tests](#chaos-tests).
@@ -1152,7 +1152,7 @@ Ensure that your CNF is resilient to a lossy/flaky network and can maintain a le
 <summary>How the test works in detail</summary>
 
 * **Scope**: the fault corrupts every egress packet (`NETWORK_PACKET_CORRUPTION_PERCENTAGE` 100) on `eth0` of the target container for 60 s, with a traffic control (`tc`) netem rule.
-* **Verdicts**: Litmus's verdict, as described in [Chaos tests](#chaos-tests): this fault does not check the CNF's pods, so a pass means the corruption was injected and the experiment completed.
+* **Verdicts**: Litmus's verdict, as described in [Chaos tests](#chaos-tests): before and after the fault Litmus checks that the targeted pods are running and their containers ready, waiting up to 180 seconds, and the run fails when they are not.
 * **Common rules**: [Chaos tests](#chaos-tests).
 
 </details>
@@ -1187,7 +1187,7 @@ Ensure that your CNF is resilient to erroneously duplicated packets and can main
 <summary>How the test works in detail</summary>
 
 * **Scope**: the fault duplicates every egress packet (`NETWORK_PACKET_DUPLICATION_PERCENTAGE` 100) of the target container for 60 s, with a traffic control (`tc`) netem rule.
-* **Verdicts**: Litmus's verdict, as described in [Chaos tests](#chaos-tests): this fault does not check the CNF's pods, so a pass means the duplication was injected and the experiment completed.
+* **Verdicts**: Litmus's verdict, as described in [Chaos tests](#chaos-tests): before and after the fault Litmus checks that the targeted pods are running and their containers ready, waiting up to 180 seconds, and the run fails when they are not.
 * **Common rules**: [Chaos tests](#chaos-tests).
 
 </details>
@@ -1221,7 +1221,7 @@ Ensure that your CNF is resilient to DNS resolution failures and can maintain a 
 <summary>How the test works in detail</summary>
 
 * **Scope**: the fault makes the resolution of every host name fail (`TARGET_HOSTNAMES` empty) in the target container for 120 s. It runs once per workload, into the workload's first container with a writable root file system: the fault rewrites that container's `/etc/resolv.conf`, which the runtime mounts read-only when the root file system is.
-* **Verdicts**: a workload whose containers all mount a read-only root file system cannot be injected this way; it is named in the details and not judged, since a read-only `/etc/resolv.conf` does not make a CNF tolerate DNS failures, it only blocks this way of injecting them. The test is not applicable when no workload could be injected for that reason. Otherwise Litmus's verdict, as described in [Chaos tests](#chaos-tests): this fault does not check the CNF's pods, so a pass means the DNS errors were injected and the experiment completed.
+* **Verdicts**: a workload whose containers all mount a read-only root file system cannot be injected this way; it is named in the details and not judged, since a read-only `/etc/resolv.conf` does not make a CNF tolerate DNS failures, it only blocks this way of injecting them. The test is not applicable when no workload could be injected for that reason. Otherwise Litmus's verdict, as described in [Chaos tests](#chaos-tests): before and after the fault Litmus checks that the targeted pods are running and their containers ready, waiting up to 180 seconds, and the run fails when they are not.
 * **Common rules**: [Chaos tests](#chaos-tests).
 
 </details>
