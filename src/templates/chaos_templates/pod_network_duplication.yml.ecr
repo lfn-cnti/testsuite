@@ -17,6 +17,11 @@ spec:
       spec:
         components:
           env:
+            # Litmus checks that the targeted pods are running and ready before
+            # and after the fault only with this on; the fault definitions turn
+            # it off, so without it Pass means only that the fault ran (#2897).
+            - name: DEFAULT_HEALTH_CHECK
+              value: 'true'
             - name: TOTAL_CHAOS_DURATION
               value: '60' # in seconds
 
