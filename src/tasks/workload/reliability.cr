@@ -152,11 +152,12 @@ def chaos_resource_test(args, config, result, task_name : String, check_containe
         reason: "no pod label in its template, litmus cannot target it for #{task_name}")
       next false
     end
-    tested += 1
     # The label has to select the pods of this resource only. The first
     # selector label is often shared by a whole Helm release, and litmus then
     # picks a random pod of the release for every resource (#2657). A resource
-    # that owns no pod has nothing to inject into and is left out.
+    # that owns no pod has nothing to inject into and is left out; it is not
+    # counted as tested, so a CNF whose workloads all own no pod is not
+    # applicable rather than passed.
     target_label = LitmusManager.resource_target_label(resource)
     unless target_label
       message = "#{resource[:kind]}/#{resource[:name]} in #{resource[:namespace]} owns no pod, #{task_name} has nothing to target"
@@ -164,6 +165,7 @@ def chaos_resource_test(args, config, result, task_name : String, check_containe
       result.append_description(message)
       next true
     end
+    tested += 1
     block.call(resource, target, volumes, target_label)
   end
   {passed, tested}

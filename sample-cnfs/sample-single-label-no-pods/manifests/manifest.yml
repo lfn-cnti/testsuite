@@ -1,0 +1,51 @@
+# Two Deployments with the same single selector label, one scaled to zero.
+# The idle one owns no pod and must be left out by the chaos tests; built
+# from its only label, an engine would inject into the running one's pod
+# (#2897).
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: single-label-no-pods
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: single-label-idle
+  namespace: single-label-no-pods
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: single-label
+  template:
+    metadata:
+      labels:
+        app: single-label
+    spec:
+      containers:
+      - name: app
+        image: busybox:1.36
+        command: ["/bin/sleep", "2147483647"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: single-label-running
+  namespace: single-label-no-pods
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: single-label
+  template:
+    metadata:
+      labels:
+        app: single-label
+    spec:
+      containers:
+      - name: app
+        image: busybox:1.36
+        command: ["/bin/sleep", "2147483647"]

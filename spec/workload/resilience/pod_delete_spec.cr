@@ -66,6 +66,23 @@ describe "Resilience pod delete Chaos" do
     end
   end
 
+  it "'pod_delete' leaves out a workload with a single selector label that owns no pod", tags: ["pod_delete"] do
+    begin
+      ShellCmd.cnf_install("--cnf-config sample-cnfs/sample-single-label-no-pods/cnti-testsuite.yaml")
+      result = ShellCmd.run_testsuite("pod_delete", cmd_prefix: "CNTI_TESTSUITE_LOG_LEVEL=info")
+      result[:status].success?.should be_true
+      # The idle Deployment's only label also selects the running one's pod (#2897).
+      (/Deployment\/single-label-idle in single-label-no-pods owns no pod, pod_delete has nothing to target/ =~ result[:output]).should_not be_nil
+      (/Targeting Deployment\/single-label-running with app=single-label \(1 pod\(s\)\)/ =~ result[:output]).should_not be_nil
+      verify_task_result("pod_delete", "passed")
+    ensure
+      result = ShellCmd.cnf_uninstall()
+      result[:status].success?.should be_true
+      result = ShellCmd.run_testsuite("setup:uninstall_litmus")
+      result[:status].success?.should be_true
+    end
+  end
+
   after_all do
     result = ShellCmd.run_testsuite("uninstall_all")
   end
