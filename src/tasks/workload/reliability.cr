@@ -131,7 +131,11 @@ LITMUS_APPKINDS = ["deployment", "statefulset", "daemonset"]
 # litmus can target, with the label pair the engine has to select them by.
 # Returns {passed, tested}: tested counts the targets litmus could address, so
 # the caller reports not applicable when it is zero.
-def chaos_resource_test(args, config, result, task_name : String, check_containers = true,
+# Each workload gets one experiment (#2897): the engines leave the container to
+# litmus, which picks the pod's first, so a run per container repeated the
+# same fault on the same container. disk_fill, pod_io_stress and pod_dns_error
+# name the container themselves.
+def chaos_resource_test(args, config, result, task_name : String, check_containers = false,
                         &block : (NamedTuple(kind: String, name: String, namespace: String), JSON::Any, JSON::Any, {String, String}) -> Bool) : {Bool, Int32}
   tested = 0
   # Denials left by a test that ended before its verdict are not this test's.
