@@ -269,6 +269,177 @@ module LitmusManager
     skipped
   end
 
+  # Helper pods the cluster's admission control denies (#2938). The faults
+  # whose helper reaches the target through the node's container runtime pin
+  # that helper to the target's node with spec.nodeName, and a cluster may
+  # deny exactly that: Sylva's ValidatingAdmissionPolicy
+  # restrict-node-selection denies every pod that sets nodeName outside
+  # kube-system. The fault is then never injected, so the CNF is not what
+  # failed: the test is not applicable on that cluster, with the reason.
+
+  # The image the helpers run, the faults' LIB_IMAGE default.
+  HELPER_IMAGE = "litmuschaos.docker.scarf.sh/litmuschaos/go-runner:#{Version}"
+
+  # A pod like the helper as far as scheduling and identity go, for a
+  # server-side dry run: running as the fault's service account, as litmus's
+  # helper does, and pinned to `node` with nodeName, or left to the scheduler
+  # when `node` is nil. Nothing else of the helper (privileges, host mounts)
+  # is copied, so a denial of the pinned pod alone is about the pinning.
+  def self.helper_probe_pod(namespace : String, node : String?, service_account : String) : JSON::Any
+    spec = {
+      "serviceAccountName" => service_account,
+      "containers"         => [{"name" => "probe", "image" => HELPER_IMAGE}],
+    } of String => Array(Hash(String, String)) | String
+    spec["nodeName"] = node if node
+    JSON.parse({
+      "apiVersion" => "v1",
+      "kind"       => "Pod",
+      "metadata"   => {"name" => "cnti-litmus-helper-probe", "namespace" => namespace},
+      "spec"       => spec,
+    }.to_json)
+  end
+
+  # Whether one line of an API error is an admission denial: `<resource>
+  # is forbidden: <reason>` (a ValidatingAdmissionPolicy, whose default
+  # reason is Forbidden, Pod Security, a quota), `admission webhook
+  # "<name>" denied the request: <reason>` (a webhook, with or without
+  # that prefix), or `<resource> is invalid: : ValidatingAdmissionPolicy
+  # '<name>' ... denied request: <message>` (a policy that sets reason
+  # Invalid); any other "is invalid" is a malformed pod, not a denial. Not
+  # RBAC refusing the caller
+  # (`User "<name>" cannot create resource "pods"`, or cannot impersonate
+  # the service account), nor a webhook that could not be called (`failed
+  # calling webhook`): those say nothing about the helper. A policy's own
+  # message may say "cannot create resource" too, so RBAC is matched by its
+  # wording around the user.
+  RBAC_REFUSAL = /User "[^"]*" cannot [a-z]+ resource "/
+
+  def self.admission_denial_line?(line : String) : Bool
+    return false if line.matches?(RBAC_REFUSAL) || line.includes?("failed calling webhook")
+    line.includes?(" is forbidden: ") ||
+      line.matches?(/admission webhook "[^"]*" denied the request/) ||
+      (line.includes?("ValidatingAdmissionPolicy") && line.includes?("denied request"))
+  end
+
+  def self.admission_denial?(message : String) : Bool
+    message.lines.any? { |line| admission_denial_line?(line) }
+  end
+
+  # What admission said, without kubectl's and the API server's prefixes:
+  # `Error from server (Forbidden): pods "x" is forbidden: <reason>` gives
+  # `<reason>`, and so do `The pods "x" is invalid: : <reason>` (a policy
+  # with reason Invalid) and `Error from server: error when creating
+  # "<file>": admission webhook ...` (the webhook's own words kept). The denial's line, not a `Warning:` kubectl
+  # prints before it (Pod Security in warn mode); the first line when no
+  # line is a denial.
+  def self.admission_reason(message : String) : String
+    lines = message.strip.lines.map(&.strip)
+    line = lines.find { |l| admission_denial_line?(l) } || lines.first? || ""
+    line = line.sub(/^Error from server( \([^)]*\))?:\s*/, "")
+    line = line.sub(/^error when creating "[^"]*":\s*/, "")
+    line = line.sub(/^.*? is (forbidden|invalid):[\s:]*/, "")
+    if start = line.index(/admission webhook "/)
+      line = line[start..]
+    end
+    line
+  end
+
+  # The admission denial of a helper pod that litmus reported in a
+  # ChaosResult's errorOutput, nil for any other outcome. litmus-go words a
+  # failed helper creation as "unable to create helper pod: <API error>"; the
+  # API error is a denial as admission_denial_line? reads it. Any other
+  # failure (an invalid helper, RBAC, an unreachable webhook) is not
+  # reported here.
+  def self.helper_creation_denial(raw_chaos_result : String) : String?
+    reason = JSON.parse(raw_chaos_result).dig?("status", "experimentStatus", "errorOutput", "reason").try(&.as_s?)
+    return nil unless reason
+    if helper = (JSON.parse(reason) rescue nil)
+      reason = helper.dig?("reason").try(&.as_s?) || reason
+    end
+    return nil unless reason.includes?("unable to create helper pod:")
+    api_error = reason.split("unable to create helper pod:", 2).last
+    admission_denial?(api_error) ? admission_reason(api_error) : nil
+  rescue JSON::ParseException
+    nil
+  end
+
+  # Why the cluster would deny a helper pinned to `node` in `namespace`, or
+  # nil when it would not or when that cannot be told: the pinned probe is
+  # dry-run first and, only when it is denied, the same probe left to the
+  # scheduler. Both are sent as the fault's service account, which creates
+  # the helper in litmus, so a policy that exempts it or judges the requester
+  # sees what it would see then; the fault's RBAC must be installed. When
+  # the suite may not impersonate it, that is no denial, and the experiment
+  # runs as before. Only an admission denial of the pinned probe alone is
+  # reported; when both are denied something else about the probe is refused
+  # (an image policy, say), and any other error (a timeout, the API server
+  # unreachable) tells nothing. In both cases the experiment runs as before.
+  def self.helper_admission_denial(namespace : String, node : String, service_account : String) : String?
+    requester = "system:serviceaccount:#{namespace}:#{service_account}"
+    pinned_admitted, pinned_message = dry_run_probe(helper_probe_pod(namespace, node, service_account), requester)
+    return nil if pinned_admitted
+    return nil unless admission_denial?(pinned_message)
+    scheduled_admitted, _ = dry_run_probe(helper_probe_pod(namespace, nil, service_account), requester)
+    return nil unless scheduled_admitted
+    admission_reason(pinned_message)
+  end
+
+  private def self.dry_run_probe(pod : JSON::Any, requester : String) : {Bool, String}
+    manifest = File.tempfile("cnti-litmus-helper-probe", ".json")
+    begin
+      pod.to_json(manifest)
+      manifest.flush
+      cmd = "kubectl create --dry-run=server --as=#{Process.quote_posix(requester)} -f #{Process.quote_posix(manifest.path)}"
+      result = KubectlClient::ShellCMD.run(cmd, Log.for("LitmusManager.helper_admission_denial"))
+      {result[:status].success?, result[:error].presence || result[:output]}
+    ensure
+      manifest.close
+      manifest.delete
+    end
+  end
+
+  # Workloads of the test under way whose helper the cluster denies,
+  # "<target>: <reason>"; read and cleared by the test's verdict, with the
+  # dry runs' results per namespace, node and service account.
+  @@helper_denials = [] of String
+  @@helper_denial_by_node = {} of {String, String, String} => String?
+
+  def self.take_helper_denials : Array(String)
+    denials = @@helper_denials
+    @@helper_denials = [] of String
+    @@helper_denial_by_node = {} of {String, String, String} => String?
+    denials
+  end
+
+  # After a helper-based fault is installed for a workload (its service
+  # account and RBAC with it) and before its experiment: true, with the
+  # reason recorded, when the cluster denies the helper. The dry run is done
+  # on the node of the workload's pod, as the fault's service account
+  # (`<fault>-sa`, the engine's chaosServiceAccount), once per namespace,
+  # node and fault in a test, as a policy can judge any of them; a workload
+  # without a scheduled pod is left to the experiment.
+  def self.helper_denied?(resource, target_label : {String, String}, fault : String, task_name : String, result : CNFManager::TestCaseResult? = nil) : Bool
+    namespace = resource[:namespace]
+    node = get_workload_node_name("#{target_label[0]}=#{target_label[1]}", namespace)
+    return false unless node
+    service_account = "#{fault}-sa"
+    key = {namespace, node, service_account}
+    unless @@helper_denial_by_node.has_key?(key)
+      @@helper_denial_by_node[key] = helper_admission_denial(namespace, node, service_account)
+    end
+    denial = @@helper_denial_by_node[key]
+    return false unless denial
+    record_helper_denial("#{resource[:kind]}/#{resource[:name]} in #{namespace}", denial, task_name, result)
+    true
+  end
+
+  def self.record_helper_denial(target : String, denial : String, task_name : String, result : CNFManager::TestCaseResult? = nil)
+    message = "#{target}: the cluster denies litmus's helper pod, so #{task_name} injected nothing: #{denial}"
+    Log.for(task_name).warn { message }
+    result.try(&.append_description(message))
+    @@helper_denials << "#{target}: #{denial}"
+  end
+
   ## check_chaos_verdict will check the verdict of chaosexperiment
   # Every run leaves one details line: the experiment, the workload it ran
   # on, the verdict, the pods litmus targeted and how long the engine ran,
@@ -301,6 +472,15 @@ module LitmusManager
       @@skipped_experiments << "#{chaos_experiment_name}#{target ? " on #{target}" : ""}#{why.first?.try { |w| " (#{w})" }}"
       delete_engine(engine_name, namespace)
       return false
+    end
+
+    # The cluster denied the helper pod a check before the experiment did not
+    # foresee (a webhook, Pod Security, a quota): nothing was injected, so the
+    # workload is not failed; the test's verdict says why (#2938).
+    if !passed && (denial = helper_creation_denial(raw_chaos_result))
+      record_helper_denial(target || chaos_result_name.to_s, denial, chaos_experiment_name.to_s, result)
+      delete_engine(engine_name, namespace)
+      return true
     end
 
     # The chaosresult knows *why*: surface its failStep and failed probes into

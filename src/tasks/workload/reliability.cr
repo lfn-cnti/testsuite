@@ -134,6 +134,8 @@ LITMUS_APPKINDS = ["deployment", "statefulset", "daemonset"]
 def chaos_resource_test(args, config, result, task_name : String, check_containers = true,
                         &block : (NamedTuple(kind: String, name: String, namespace: String), JSON::Any, JSON::Any, {String, String}) -> Bool) : {Bool, Int32}
   tested = 0
+  # Denials left by a test that ended before its verdict are not this test's.
+  LitmusManager.take_helper_denials
   passed = CNFManager.workload_resource_test(args, config, check_containers) do |resource, target, volumes|
     unless LITMUS_APPKINDS.includes?(resource[:kind].downcase)
       message = "#{resource[:kind]}/#{resource[:name]} in #{resource[:namespace]}: litmus cannot target a #{resource[:kind]}, #{task_name} is not applicable to it"
@@ -189,18 +191,23 @@ end
 
 # Verdict shared by the chaos tests: not applicable when litmus could target
 # nothing, an error when litmus skipped an experiment (the CNF was not tested,
-# so neither pass nor fail is its own; the details say why, #2731),
-# otherwise pass or fail on the experiments.
+# so neither pass nor fail is its own; the details say why, #2731), failed
+# when an experiment failed, not applicable when the cluster denied litmus's
+# helper pod for a workload (nothing was injected there, so a pass would
+# claim more than was tested, #2938), otherwise passed.
 def chaos_verdict(result, task_name : String, passed : Bool, tested : Int32, passed_message : String? = nil)
   skipped = LitmusManager.take_skipped
+  denied = LitmusManager.take_helper_denials
   if tested == 0
     result.na("#{task_name} not applicable: no Deployment, StatefulSet or DaemonSet for litmus to target")
   elsif !skipped.empty?
     result.error("#{task_name}: litmus skipped the experiment on #{skipped.size} of #{tested} workload(s), the CNF was not tested: #{skipped.first}")
-  elsif passed
-    result.passed(passed_message || "#{task_name} chaos test passed")
-  else
+  elsif !passed
     result.failed("#{task_name} chaos test failed")
+  elsif !denied.empty?
+    result.na("#{task_name} not applicable: the cluster denies litmus's helper pod, nothing was injected on #{denied.size} of #{tested} workload(s): #{denied.first}")
+  else
+    result.passed(passed_message || "#{task_name} chaos test passed")
   end
 end
 
@@ -252,6 +259,7 @@ scored_task "pod_network_latency",
         Log.info { "Running for: #{spec_labels}"}
         Log.info { "Spec Hash: #{args.named["pod-labels"]?}" }
         LitmusManager.install_fault("pod-network-latency", app_namespace, t.name)
+        next true if LitmusManager.helper_denied?(resource, target_label, "pod-network-latency", t.name, result)
 
         #TODO Use Labels to Annotate, not resource["name"]
         KubectlClient::Utils.annotate(resource["kind"], resource["name"], ["litmuschaos.io/chaos=\"true\""], namespace: app_namespace)
@@ -319,6 +327,7 @@ scored_task "pod_network_corruption",
       test_passed = true
       if test_passed
         LitmusManager.install_fault("pod-network-corruption", app_namespace, t.name)
+        next true if LitmusManager.helper_denied?(resource, target_label, "pod-network-corruption", t.name, result)
  
         KubectlClient::Utils.annotate(resource["kind"], resource["name"], ["litmuschaos.io/chaos=\"true\""], namespace: app_namespace)
 
@@ -368,6 +377,7 @@ scored_task "pod_network_duplication",
       test_passed = true
       if test_passed
         LitmusManager.install_fault("pod-network-duplication", app_namespace, t.name)
+        next true if LitmusManager.helper_denied?(resource, target_label, "pod-network-duplication", t.name, result)
         Log.for(t.name).debug { "annotating resource for chaos: #{resource["name"]}" }
         KubectlClient::Utils.annotate(resource["kind"], resource["name"], ["litmuschaos.io/chaos=\"true\""], namespace: app_namespace)
 
@@ -445,6 +455,7 @@ scored_task "disk_fill",
       test_passed = true
       if test_passed
         LitmusManager.install_fault("disk-fill", app_namespace, t.name)
+        next true if LitmusManager.helper_denied?(resource, target_label, "disk-fill", t.name, result)
 
         KubectlClient::Utils.annotate(resource["kind"], resource["name"], ["litmuschaos.io/chaos=\"true\""], namespace: app_namespace)
 
@@ -576,6 +587,7 @@ scored_task "pod_memory_hog",
       test_passed = true
       if test_passed
         LitmusManager.install_fault("pod-memory-hog", app_namespace, t.name)
+        next true if LitmusManager.helper_denied?(resource, target_label, "pod-memory-hog", t.name, result)
 
         KubectlClient::Utils.annotate(resource["kind"], resource["name"], ["litmuschaos.io/chaos=\"true\""], namespace: app_namespace)
 
@@ -655,6 +667,7 @@ scored_task "pod_io_stress",
       test_passed = true
       if test_passed
         LitmusManager.install_fault("pod-io-stress", app_namespace, t.name)
+        next true if LitmusManager.helper_denied?(resource, target_label, "pod-io-stress", t.name, result)
 
         KubectlClient::Utils.annotate(resource["kind"], resource["name"], ["litmuschaos.io/chaos=\"true\""], namespace: app_namespace)
 
@@ -722,6 +735,7 @@ scored_task "pod_dns_error",
         test_passed = true
         if test_passed
           LitmusManager.install_fault("pod-dns-error", app_namespace, t.name)
+          next true if LitmusManager.helper_denied?(resource, target_label, "pod-dns-error", t.name, result)
 
           KubectlClient::Utils.annotate(resource["kind"], resource["name"], ["litmuschaos.io/chaos=\"true\""], namespace: app_namespace)
 
