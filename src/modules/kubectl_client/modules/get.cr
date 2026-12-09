@@ -623,27 +623,6 @@ module KubectlClient
       result[:output].split("\n")
     end
 
-    def self.pv_items_by_claim_name(claim_name : String) : Array(JSON::Any)
-      logger = @@logger.for("pv_items_by_claim_name")
-      logger.debug { "Get PV items by claim name: #{claim_name}" }
-
-      items = resource("pv")["items"].as_a.map do |x|
-        begin
-          if x["spec"]["claimRef"]["name"] == claim_name
-            x
-          else
-            nil
-          end
-        rescue ex
-          logger.warn { "Caught exception: #{ex.message}" }
-          nil
-        end
-      end.compact
-      logger.trace { "PV items found: #{items}" }
-
-      items
-    end
-
     def self.container_runtimes
       logger = @@logger.for("container_runtimes")
       logger.debug { "Get container runtimes of nodes" }

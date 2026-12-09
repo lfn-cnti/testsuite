@@ -144,6 +144,19 @@ describe "State" do
     end
   end
 
+  it "'no_local_volume_configuration' should judge a StatefulSet's volumeClaimTemplates", tags: ["no_local_volume_configuration"] do
+    begin
+      ShellCmd.cnf_install("--cnf-config sample-cnfs/sample-local-vct/cnti-testsuite.yaml")
+      result = ShellCmd.run_testsuite("no_local_volume_configuration")
+      (/(FAILED).*(local storage configuration volumes found)/ =~ result[:output]).should_not be_nil
+      (/impacted: StatefulSet\/local-vct in local-vct: volume claim template data \(claim data-local-vct-0\) is bound to PersistentVolume local-vct-pv with local path \/var\/tmp/ =~ result[:output]).should_not be_nil
+      verify_task_result("no_local_volume_configuration", "failed")
+    ensure
+      result = ShellCmd.cnf_uninstall()
+      result[:status].success?.should be_true
+    end
+  end
+
   it "'no_local_volume_configuration' should pass if local storage configuration is not found", tags: ["no_local_volume_configuration"]  do
     begin
       ShellCmd.cnf_install("--cnf-config sample-cnfs/sample-coredns-cnf/cnti-testsuite.yaml")

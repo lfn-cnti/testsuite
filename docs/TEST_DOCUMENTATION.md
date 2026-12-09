@@ -848,9 +848,9 @@ Back each persistent volume claim with a network or cloud volume, claimed throug
 <details>
 <summary>How the test works in detail</summary>
 
-* **Scope**: the claims the pod volumes of the CNF's workloads name (`persistentVolumeClaim.claimName`), as the installed manifests declare them, Jobs and CronJobs included. The claims a StatefulSet makes from its volumeClaimTemplates are not checked. A CNF with no such claim passes.
-* **Verdicts**: a claim's PersistentVolume is local when it sets `spec.local.path`; the storage class name is not judged, since a class named `local-storage` can be backed by anything. Each local volume is a finding with the workload, the volume, the claim, the PersistentVolume and its path. A claim no PersistentVolume is bound to is listed in the details as undetermined, and the test is skipped when nothing local was found but some claim was unbound. A resource or volume that cannot be read is a test error, not a pass.
-* **Limits**: a hostPath PersistentVolume, or one whose node affinity names a host, is not a local volume here; [Elastic volumes](#elastic-volumes) judges those. A PersistentVolume is matched by its claim's name alone, so a volume bound to a claim of the same name in another namespace is judged too.
+* **Scope**: the claims the pod volumes of the CNF's workloads name (`persistentVolumeClaim.claimName`), as the installed manifests declare them, Jobs and CronJobs included, and the claims a StatefulSet makes from its volumeClaimTemplates, one per template and replica; the same claims [Elastic volumes](#elastic-volumes) judges. A CNF with no such claim passes.
+* **Verdicts**: a claim's PersistentVolume is local when it sets `spec.local.path`; the storage class name is not judged, since a class named `local-storage` can be backed by anything. A claim's PersistentVolume is the one whose `claimRef` names the claim and its namespace. Each local volume is a finding with the workload, the pod volume or volume claim template, the claim, the PersistentVolume and its path. A claim no PersistentVolume is bound to is listed in the details as undetermined, and the test is skipped when nothing local was found but some claim was unbound. A resource or volume that cannot be read is a test error, not a pass.
+* **Limits**: a hostPath PersistentVolume, or one whose node affinity names a host, is not a local volume here; [Elastic volumes](#elastic-volumes) judges those.
 
 </details>
 
