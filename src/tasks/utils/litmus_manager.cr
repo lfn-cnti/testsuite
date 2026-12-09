@@ -55,28 +55,38 @@ module LitmusManager
       return {"app.kubernetes.io/name", resource[:name]}
     end
 
+    # Whatever the number of selector labels, the workload's own pods are
+    # resolved first: a single label used to be returned at once, so a
+    # workload that owns no pod was targeted by it, and litmus injected into
+    # whatever pods carry it, another workload's among them (#2897).
     ordered = labels.to_a
-    return {ordered[0][0].to_s, ordered[0][1].as_s} if ordered.size == 1
 
-    pods = KubectlClient::Get.resource("pods", namespace: resource[:namespace])
-    items = pods.dig?("items").try(&.as_a) || [] of JSON::Any
+    # The owned pods come from one pod list and, for a Deployment, one
+    # ReplicaSet list, matched through ownerReferences: walking the
+    # descendant tree costs several namespace-wide lists per pod, and its
+    # snapshot of the pods could disagree with the list the labels are
+    # matched against.
+    workload = KubectlClient::Get.resource(resource[:kind], resource[:name], resource[:namespace])
+    workload_uid = workload.dig?("metadata", "uid").try(&.as_s?)
+    unless workload_uid
+      logger.warn { "#{resource[:kind]}/#{resource[:name]} could not be read; falling back to #{ordered[0][0]}=#{ordered[0][1]}" }
+      return {ordered[0][0].to_s, ordered[0][1].as_s}
+    end
+    items, owned = owned_pods(resource, workload_uid)
 
-    # A Deployment's pods are owned by a ReplicaSet, not by the Deployment
-    # itself, so comparing ownerReferences against the resource uid directly
-    # always yields zero owned pods for Deployments: every label then "matches"
-    # in a namespace-wide sense and the engine falls back to a broad selector
-    # (e.g. app.kubernetes.io/instance=<release>) under which the litmus helper
-    # stresses a random pod of the whole release. Resolve the owned pod set
-    # through the descendant tree (Deployment -> ReplicaSet -> Pod, but also
-    # StatefulSet/DaemonSet/Job which own their pods directly) instead.
-    owned_pod_uids = Set(String).new
-    KubectlClient::Get.descendants(resource[:kind], resource[:name], resource[:namespace]).each do |descendant|
-      owned_pod_uids.add(descendant[:uid]) if descendant[:kind].downcase == "pod"
+    # A workload that should run pods but shows none was caught between a
+    # pod's deletion and its replacement: it is listed once more, and if
+    # it still shows none it keeps the historical fallback rather than
+    # being taken for idle.
+    if owned.empty? && expects_pods?(resource[:kind], workload)
+      sleep 2.seconds
+      items, owned = owned_pods(resource, workload_uid)
+      if owned.empty?
+        logger.warn { "#{resource[:kind]}/#{resource[:name]} should run pods but none is listed; falling back to #{ordered[0][0]}=#{ordered[0][1]}" }
+        return {ordered[0][0].to_s, ordered[0][1].as_s}
+      end
     end
-    owned_size = items.count do |pod|
-      pod_uid = pod.dig?("metadata", "uid").try(&.as_s?)
-      pod_uid && owned_pod_uids.includes?(pod_uid)
-    end
+    owned_size = owned.size
 
     # A workload that owns no pod (scaled to zero, or a backend that never
     # came up) has nothing to target: a broad fallback selector would stress
@@ -100,6 +110,46 @@ module LitmusManager
 
     logger.warn { "No uniquely selecting label for #{resource[:kind]}/#{resource[:name]}; falling back to #{ordered[0][0]}=#{ordered[0][1]}" }
     {ordered[0][0].to_s, ordered[0][1].as_s}
+  end
+
+  # The namespace's pods and those of them the workload owns: directly (a
+  # StatefulSet's or DaemonSet's pods) or through a ReplicaSet it owns (a
+  # Deployment's).
+  private def self.owned_pods(resource, workload_uid : String) : {Array(JSON::Any), Array(JSON::Any)}
+    items = KubectlClient::Get.resource("pods", namespace: resource[:namespace]).dig?("items").try(&.as_a) || [] of JSON::Any
+    replicasets = [] of JSON::Any
+    if resource[:kind].downcase == "deployment"
+      replicasets = KubectlClient::Get.resource("replicasets", namespace: resource[:namespace]).dig?("items").try(&.as_a) || [] of JSON::Any
+    end
+    {items, owned_pod_items(workload_uid, replicasets, items)}
+  end
+
+  # The pods whose controller is the workload with `workload_uid` or one of
+  # the given ReplicaSets that the workload controls.
+  def self.owned_pod_items(workload_uid : String, replicasets : Array(JSON::Any), pods : Array(JSON::Any)) : Array(JSON::Any)
+    owners = Set{workload_uid}
+    replicasets.each do |rs|
+      uid = rs.dig?("metadata", "uid").try(&.as_s?)
+      owners << uid if uid && controller_uid(rs) == workload_uid
+    end
+    pods.select { |pod| (uid = controller_uid(pod)) && owners.includes?(uid) }
+  end
+
+  private def self.controller_uid(object : JSON::Any) : String?
+    refs = object.dig?("metadata", "ownerReferences").try(&.as_a?) || [] of JSON::Any
+    ref = refs.find { |r| r["controller"]?.try(&.as_bool?) } || refs.first?
+    ref.try(&.dig?("uid")).try(&.as_s?)
+  end
+
+  # Whether the workload is meant to run pods now: a Deployment or
+  # StatefulSet with replicas (1 when unset), a DaemonSet with nodes to run on.
+  def self.expects_pods?(kind : String, workload : JSON::Any) : Bool
+    case kind.downcase
+    when "daemonset"
+      (workload.dig?("status", "desiredNumberScheduled").try(&.as_i?) || 0) > 0
+    else
+      (workload.dig?("spec", "replicas").try(&.as_i?) || 1) > 0
+    end
   end
 
   # Node the workload identified by `deployment_label=deployment_value` sits on,
