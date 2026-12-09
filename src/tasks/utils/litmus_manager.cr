@@ -440,6 +440,24 @@ module LitmusManager
     @@helper_denials << "#{target}: #{denial}"
   end
 
+  # Workloads of the test under way that the fault could not be applied to,
+  # for a reason that is Litmus's, not the CNF's: "<target>: not tested,
+  # <reason>"; read and cleared by the test's verdict.
+  @@not_tested = [] of String
+
+  def self.record_not_tested(target : String, reason : String, task_name : String, result : CNFManager::TestCaseResult? = nil)
+    message = "#{target}: not tested, #{reason}"
+    Log.for(task_name).warn { message }
+    result.try(&.append_description(message))
+    @@not_tested << message
+  end
+
+  def self.take_not_tested : Array(String)
+    not_tested = @@not_tested
+    @@not_tested = [] of String
+    not_tested
+  end
+
   ## check_chaos_verdict will check the verdict of chaosexperiment
   # Every run leaves one details line: the experiment, the workload it ran
   # on, the verdict, the pods litmus targeted and how long the engine ran,
@@ -447,7 +465,8 @@ module LitmusManager
   def self.check_chaos_verdict(chaos_result_name, chaos_experiment_name, args,
                                namespace : String = "default",
                                result : CNFManager::TestCaseResult? = nil,
-                               target : String? = nil) : Bool
+                               target : String? = nil,
+                               not_tested_reason : Proc(String, String?)? = nil) : Bool
     logger = Log.for("LitmusManager.check_chaos_verdict")
     _, verdict = get_status_info("chaosresult", chaos_result_name, "jsonpath={.status.experimentStatus.verdict}", namespace)
     passed = verdict == "Pass"
@@ -479,6 +498,16 @@ module LitmusManager
     # workload is not failed; the test's verdict says why (#2938).
     if !passed && (denial = helper_creation_denial(raw_chaos_result))
       record_helper_denial(target || chaos_result_name.to_s, denial, chaos_experiment_name.to_s, result)
+      delete_engine(engine_name, namespace)
+      return true
+    end
+
+    # A caller that knows a failure of Litmus's own for its fault (disk_fill:
+    # the helper's file cannot be created) names it with not_tested_reason;
+    # such a run leaves the workload not tested instead of failed. Any other
+    # failure, an injection error included, is the CNF's.
+    if !passed && (why = not_tested_reason.try &.call(raw_chaos_result))
+      record_not_tested(target || chaos_result_name.to_s, "Litmus could not inject #{chaos_experiment_name}: #{why}", chaos_experiment_name.to_s, result)
       delete_engine(engine_name, namespace)
       return true
     end
@@ -536,6 +565,17 @@ module LitmusManager
   # Distills a chaosresult JSON into the line a human needs: the step that
   # failed and every probe that did not pass. Returns nil when the payload
   # holds no such detail (or is not JSON at all).
+  # Why the helper could not inject the fault, when the chaosresult's error is
+  # an injection error (CHAOS_INJECT_ERROR); nil for any other outcome.
+  def self.inject_error(raw_chaos_result : String) : String?
+    return nil if raw_chaos_result.empty?
+    code = JSON.parse(raw_chaos_result).dig?("status", "experimentStatus", "errorOutput", "errorCode").try(&.as_s?)
+    return nil unless code == "CHAOS_INJECT_ERROR"
+    chaos_failure_summary(raw_chaos_result) || code
+  rescue JSON::ParseException
+    nil
+  end
+
   def self.chaos_failure_summary(raw_chaos_result : String) : String?
     json = JSON.parse(raw_chaos_result)
     parts = [] of String
@@ -586,6 +626,132 @@ module LitmusManager
       return container["name"].as_s unless read_only == true
     end
     nil
+  end
+
+  # Size disk_fill writes into a target container that has no ephemeral-storage
+  # limit. litmus-go's disk-fill helper fills FILL_PERCENTAGE of the container's
+  # limit; without one it fills EPHEMERAL_STORAGE_MEBIBYTES, and left empty that
+  # is 0, so the helper writes nothing and the run passes (#2897).
+  DISK_FILL_MEBIBYTES = 500
+
+  # The ephemeral-storage limit of the named container, or nil when it sets none.
+  def self.ephemeral_storage_limit(containers : JSON::Any, name : String) : String?
+    container = containers.as_a.find { |c| c["name"]?.try(&.as_s?) == name }
+    container.try(&.dig?("resources", "limits", "ephemeral-storage")).try(&.to_s)
+  end
+
+  # Where litmus-go's disk-fill helper (3.31.0) writes, inside the target
+  # container's root; the path is fixed in the helper.
+  DISK_FILL_DIRECTORY = "/home"
+  DISK_FILL_FILE      = "#{DISK_FILL_DIRECTORY}/diskfill"
+
+  # What disk_fill reads from a running pod of the workload before the fault:
+  # whether the target container has DISK_FILL_DIRECTORY, without which the
+  # helper fails to inject and nothing is filled, and the container's
+  # ephemeral-storage limit as admitted, which a namespace's LimitRange can
+  # set when the workload's template has none. has_home and limit_known are
+  # nil and false when they could not be read; notes say why.
+  record DiskFillTarget, has_home : Bool?, limit : String?, limit_known : Bool, notes : Array(String)
+
+  def self.disk_fill_target(resource, namespace : String, container_name : String) : DiskFillTarget
+    logger = Log.for("LitmusManager.disk_fill_target")
+    found = ready_container_on_node(resource, namespace, container_name)
+    # A CNF installed without waiting may have no ready pod yet: the probe
+    # waits for the workload as the fault would need it anyway.
+    unless found
+      KubectlClient::Wait.resource_wait_for_install(resource[:kind], resource[:name], wait_count: POD_READINESS_TIMEOUT, namespace: namespace)
+      found = ready_container_on_node(resource, namespace, container_name)
+    end
+    unless found
+      return DiskFillTarget.new(nil, nil, false, ["no ready pod runs container #{container_name}, so neither its #{DISK_FILL_DIRECTORY} directory nor its ephemeral-storage limit was checked"])
+    end
+    pid_on_node, node, pod_name = found
+    notes = [] of String
+
+    limit, limit_known = nil, false
+    begin
+      if containers = KubectlClient::Get.resource("pod", pod_name, namespace).dig?("spec", "containers")
+        limit, limit_known = ephemeral_storage_limit(containers, container_name), true
+      end
+    rescue ex : KubectlClient::ShellCMD::K8sClientCMDException
+      logger.warn { "pod #{pod_name} in #{namespace} not read: #{ex.message}" }
+    end
+    notes << "pod #{pod_name} could not be read, so container #{container_name}'s ephemeral-storage limit is not known" unless limit_known
+
+    node_name = node.dig?("metadata", "name").try(&.as_s?) || "?"
+    has_home = begin
+      # A container that exited after its PID was read has no root to look
+      # into: that is unknown, not a missing directory.
+      probe = ClusterTools.exec_by_node("sh -c 'r=/proc/#{pid_on_node}/root; if [ ! -d $r/ ]; then echo gone; elif [ -d $r#{DISK_FILL_DIRECTORY} ]; then echo present; else echo absent; fi'", node)
+      case probe[:output].strip
+      when "present" then true
+      when "absent"  then false
+      end
+    rescue ex
+      logger.warn { "#{DISK_FILL_DIRECTORY} probe of container #{container_name} on node #{node_name} failed: #{ex.message}" }
+      nil
+    end
+    notes << "whether container #{container_name} has #{DISK_FILL_DIRECTORY} could not be checked on node #{node_name}" if has_home.nil?
+    DiskFillTarget.new(has_home, limit, limit_known, notes)
+  end
+
+  # The helper's injection error when its dd could not create DISK_FILL_FILE,
+  # which no probe can rule out ahead (a container restarted on an image
+  # without the directory); nil for any other outcome, a dd that fails while
+  # writing (a full disk, a target that dies under the load) included.
+  def self.disk_fill_missing_directory(raw_chaos_result : String) : String?
+    inject = inject_error(raw_chaos_result)
+    return nil unless inject
+    inject.includes?("#{DISK_FILL_FILE}': No such file or directory") ? inject : nil
+  end
+
+  # The node-side PID, node and pod of the named container in the first ready
+  # pod of the workload, or nil when no ready pod runs it.
+  private def self.ready_container_on_node(resource, namespace : String, container_name : String) : {String, JSON::Any, String}?
+    found : {String, JSON::Any, String}? = nil
+    ClusterTools.all_containers_by_resource?(resource, namespace, include_proctree: false) do |_, pid_on_node, node, _, container_status, pod_name|
+      next unless container_status.dig?("name").try(&.as_s?) == container_name
+      found = {pid_on_node.to_s, node, pod_name.to_s}
+      break
+    end
+    found
+  end
+
+  # litmus-go 3.31.0 returns before its revert when the helper's dd fails, so
+  # a partly written DISK_FILL_FILE stays in the container and keeps using its
+  # storage. It is removed from the container in every pod of the workload;
+  # the pods it was found in are returned.
+  # Every running container counts, ready or not: a partial fill may be
+  # what made the container unready.
+  def self.remove_disk_fill_leftovers(resource, namespace : String, container_name : String) : Array(String)
+    logger = Log.for("LitmusManager.remove_disk_fill_leftovers")
+    removed = [] of String
+    workload = KubectlClient::Get.resource(resource[:kind], resource[:name], namespace)
+    KubectlClient::Get.pods_by_resource_labels(workload, namespace).each do |pod|
+      pod_name = pod.dig?("metadata", "name").try(&.as_s?) || "?"
+      # A pod that cannot be looked into does not lose the removals made in
+      # the others.
+      begin
+        status = (pod.dig?("status", "containerStatuses").try(&.as_a?) || [] of JSON::Any).find { |c| c["name"]?.try(&.as_s?) == container_name }
+        next unless status && status.dig?("state", "running")
+        container_id = status.dig?("containerID").try(&.as_s?)
+        node = KubectlClient::Get.nodes_by_pod(pod).first?
+        next unless container_id && node
+        pid = ClusterTools.pid_or_reason(container_id, node)
+        unless (pid_on_node = pid[:pid])
+          logger.warn { "#{DISK_FILL_FILE} not checked in container #{container_name} of pod #{pod_name}: #{pid[:reason]}" }
+          next
+        end
+        rm = ClusterTools.exec_by_node("sh -c 'f=/proc/#{pid_on_node}/root#{DISK_FILL_FILE}; if [ -e $f ]; then rm -f $f && echo removed; fi; true'", node)
+        removed << pod_name if rm[:output].includes?("removed")
+      rescue ex
+        logger.warn { "#{DISK_FILL_FILE} not checked in container #{container_name} of pod #{pod_name}: #{ex.message}" }
+      end
+    end
+    removed
+  rescue ex
+    Log.for("LitmusManager.remove_disk_fill_leftovers").warn { "#{DISK_FILL_FILE} not checked in container #{container_name}: #{ex.message}" }
+    [] of String
   end
 
   # Host socket paths through which the litmus chaos helpers reach a container
