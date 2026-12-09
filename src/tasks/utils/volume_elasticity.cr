@@ -41,20 +41,45 @@ module VolumeElasticity
   end
 
   # Claims of a workload: those its pod volumes name, and for a StatefulSet
-  # those made from its volumeClaimTemplates, one per template and replica.
+  # those made from its volumeClaimTemplates, one per template and replica,
+  # numbered from spec.ordinals.start (0 by default).
   def self.claim_names(resource : JSON::Any) : Array(String)
+    claims_with_sources(resource).map(&.[0]).uniq
+  end
+
+  # The same claims, each with where it comes from, for a message: "volume
+  # <name>" for a pod volume, "volume claim template <name>" for a template.
+  def self.claims_with_sources(resource : JSON::Any) : Array({String, String})
     pod_spec = KubectlClient::Get.pod_spec_of(resource)
     volumes = pod_spec.try(&.dig?("volumes")).try(&.as_a?) || [] of JSON::Any
-    claims = volumes.compact_map(&.dig?("persistentVolumeClaim", "claimName").try(&.as_s?))
+    claims = volumes.compact_map do |volume|
+      claim = volume.dig?("persistentVolumeClaim", "claimName").try(&.as_s?)
+      next unless claim
+      {claim, "volume #{volume.dig?("name").try(&.as_s?) || claim}"}
+    end
     templates = resource.dig?("spec", "volumeClaimTemplates").try(&.as_a?) || [] of JSON::Any
     name = resource.dig?("metadata", "name").try(&.as_s?)
     replicas = resource.dig?("spec", "replicas").try(&.as_i?) || 1
+    start = resource.dig?("spec", "ordinals", "start").try(&.as_i?) || 0
     if name
       templates.compact_map(&.dig?("metadata", "name").try(&.as_s?)).each do |template|
-        replicas.times { |ordinal| claims << "#{template}-#{name}-#{ordinal}" }
+        replicas.times { |i| claims << {"#{template}-#{name}-#{start + i}", "volume claim template #{template}"} }
       end
     end
-    claims.uniq
+    claims.uniq(&.[0])
+  end
+
+  # The PersistentVolume bound to a claim, by the claim's name and namespace:
+  # a volume bound to a claim of the same name in another namespace is not
+  # this workload's (#2898). Only a Bound volume counts: a Retain volume left
+  # Released by an earlier claim of the same name keeps its claimRef, but the
+  # live claim is not on it. nil when none is bound.
+  def self.bound_volume(volumes : Array(JSON::Any), claim : String, namespace : String) : JSON::Any?
+    volumes.find do |volume|
+      volume.dig?("spec", "claimRef", "name").try(&.as_s?) == claim &&
+        volume.dig?("spec", "claimRef", "namespace").try(&.as_s?) == namespace &&
+        volume.dig?("status", "phase").try(&.as_s?) == "Bound"
+    end
   end
 
   enum Verdict

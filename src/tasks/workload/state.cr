@@ -334,10 +334,7 @@ scored_task "elastic_volumes",
 
       VolumeElasticity.claim_names(full_resource).each do |claim|
         claims += 1
-        pv = all_volumes.find do |volume|
-          volume.dig?("spec", "claimRef", "name").try(&.as_s?) == claim &&
-            volume.dig?("spec", "claimRef", "namespace").try(&.as_s?) == namespace
-        end
+        pv = VolumeElasticity.bound_volume(all_volumes, claim, namespace)
         unless pv
           result.append_description("#{label}: claim #{claim} is not bound to a PersistentVolume, elasticity undetermined")
           unbound += 1
@@ -464,30 +461,29 @@ scored_task "no_local_volume_configuration",
     # No rescue-all here: the previous one turned any error reading a resource or
     # a volume into a pass (#2594). A kubectl failure now errors the test, and a
     # claim that is not bound to any PV is reported as undetermined, not as clean.
+    #
+    # The claims are those elastic_volumes judges (VolumeElasticity): the ones
+    # the pod volumes name and, for a StatefulSet, those its
+    # volumeClaimTemplates make; and a PersistentVolume is the claim's only
+    # when its claimRef names the claim's namespace too (#2898).
     local = 0
     unbound = 0
+    all_volumes = KubectlClient::Get.resource("pv")["items"].as_a
     CNFManager.cnf_workload_resources(args, config) do |resource|
       kind = resource["kind"].as_s
       name = resource.dig("metadata", "name").as_s
-      namespace = resource.dig?("metadata", "namespace").try(&.as_s?)
-      pod_spec = CNFManager.pod_spec_of(resource)
-      volumes = pod_spec.try(&.dig?("volumes")).try(&.as_a?) || [] of JSON::Any
-      volumes.each do |volume|
-        claim_name = volume.dig?("persistentVolumeClaim", "claimName").try(&.as_s?)
-        next unless claim_name
-        volume_name = volume.dig?("name").try(&.as_s?) || claim_name
-        bound = KubectlClient::Get.pv_items_by_claim_name(claim_name)
-        if bound.empty?
-          result.append_description("#{kind}/#{name} volume #{volume_name}: claim #{claim_name} is not bound to a PersistentVolume, storage type undetermined")
+      namespace = resource.dig?("metadata", "namespace").try(&.as_s?) || "default"
+      VolumeElasticity.claims_with_sources(resource).each do |claim_name, source|
+        pv = VolumeElasticity.bound_volume(all_volumes, claim_name, namespace)
+        unless pv
+          result.append_description("#{kind}/#{name} #{source}: claim #{claim_name} is not bound to a PersistentVolume, storage type undetermined")
           unbound += 1
           next
         end
-        bound.each do |pv|
-          path = pv.dig?("spec", "local", "path").try(&.as_s?)
-          next unless path
-          result.add_impacted_resource(kind, name, namespace, reason: "volume #{volume_name} (claim #{claim_name}) is bound to PersistentVolume #{pv.dig?("metadata", "name")} with local path #{path}")
-          local += 1
-        end
+        path = pv.dig?("spec", "local", "path").try(&.as_s?)
+        next unless path
+        result.add_impacted_resource(kind, name, namespace, reason: "#{source} (claim #{claim_name}) is bound to PersistentVolume #{pv.dig?("metadata", "name")} with local path #{path}")
+        local += 1
       end
       true
     end

@@ -49,3 +49,41 @@ describe "VolumeElasticity" do
     VolumeElasticity.claim_names(statefulset).should eq(["data-db-0", "data-db-1"])
   end
 end
+
+describe "VolumeElasticity claims and their volumes (#2898)" do
+  it "names where each claim comes from", tags: ["points"] do
+    statefulset = JSON.parse(%({"kind": "StatefulSet", "metadata": {"name": "db"}, "spec": {"replicas": 2,
+      "template": {"spec": {"volumes": [{"name": "logs", "persistentVolumeClaim": {"claimName": "db-logs"}}]}},
+      "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}}))
+    VolumeElasticity.claims_with_sources(statefulset).should eq([
+      {"db-logs", "volume logs"},
+      {"data-db-0", "volume claim template data"},
+      {"data-db-1", "volume claim template data"},
+    ])
+  end
+
+  it "numbers template claims from the StatefulSet's start ordinal", tags: ["points"] do
+    statefulset = JSON.parse(%({"kind": "StatefulSet", "metadata": {"name": "db"}, "spec": {"replicas": 1, "ordinals": {"start": 5},
+      "template": {"spec": {"containers": []}}, "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}}))
+    VolumeElasticity.claim_names(statefulset).should eq(["data-db-5"])
+  end
+
+  it "binds a claim to a volume by its name and its namespace", tags: ["points"] do
+    volumes = [
+      JSON.parse(%({"metadata": {"name": "other-ns"}, "spec": {"claimRef": {"name": "data", "namespace": "other"}}, "status": {"phase": "Bound"}})),
+      JSON.parse(%({"metadata": {"name": "mine"}, "spec": {"claimRef": {"name": "data", "namespace": "cnf"}}, "status": {"phase": "Bound"}})),
+    ]
+    VolumeElasticity.bound_volume(volumes, "data", "cnf").not_nil!.dig("metadata", "name").should eq("mine")
+    # A volume bound to a claim of the same name in another namespace is not the CNF's.
+    VolumeElasticity.bound_volume(volumes[0..0], "data", "cnf").should be_nil
+  end
+
+  it "skips a volume an earlier claim of the same name left Released", tags: ["points"] do
+    volumes = [
+      JSON.parse(%({"metadata": {"name": "stale"}, "spec": {"claimRef": {"name": "data", "namespace": "cnf"}}, "status": {"phase": "Released"}})),
+      JSON.parse(%({"metadata": {"name": "live"}, "spec": {"claimRef": {"name": "data", "namespace": "cnf"}}, "status": {"phase": "Bound"}})),
+    ]
+    VolumeElasticity.bound_volume(volumes, "data", "cnf").not_nil!.dig("metadata", "name").should eq("live")
+    VolumeElasticity.bound_volume(volumes[0..0], "data", "cnf").should be_nil
+  end
+end
