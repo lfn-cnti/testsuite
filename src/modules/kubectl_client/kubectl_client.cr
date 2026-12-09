@@ -1,6 +1,7 @@
 require "totem"
 require "colorize"
 require "../docker_client"
+require "../process_exit"
 require "./modules/*"
 require "./constants.cr"
 require "./utils/utils.cr"
@@ -69,15 +70,15 @@ module KubectlClient
         # Add new cases to this switch if needed
         case
         when /#{ALREADY_EXISTS_ERR_MATCH}/.match(result[:error])
-          raise AlreadyExistsError.new(result[:error], result[:status].exit_code)
+          raise AlreadyExistsError.new(result[:error], result[:status])
         when /#{NOT_FOUND_ERR_MATCH}/.match(result[:error])
-          raise NotFoundError.new(result[:error], result[:status].exit_code)
+          raise NotFoundError.new(result[:error], result[:status])
         when /#{NETWORK_ERR_MATCH}/i.match(result[:error])
-          raise NetworkError.new(result[:error], result[:status].exit_code)
+          raise NetworkError.new(result[:error], result[:status])
         when /#{CONFLICT_ERR_MATCH}/.match(result[:error])
-          raise ConflictError.new(result[:error], result[:status].exit_code)
+          raise ConflictError.new(result[:error], result[:status])
         else
-          raise UnspecifiedError.new(result[:error], result[:status].exit_code)
+          raise UnspecifiedError.new(result[:error], result[:status])
         end
       end
       result
@@ -88,6 +89,11 @@ module KubectlClient
 
       def initialize(message : String?, exit_code : Int32, cause : Exception? = nil)
         super(MSG_TEMPLATE % {exit_code, message}, cause)
+      end
+
+      # A command killed by a signal is named by the signal.
+      def initialize(message : String?, status : Process::Status, cause : Exception? = nil)
+        super("kubectl CMD failed, #{ProcessExit.describe(status)}, error: #{message}", cause)
       end
     end
 

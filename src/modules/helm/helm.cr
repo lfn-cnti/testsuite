@@ -1,6 +1,7 @@
 require "digest/sha256"
 require "../kubectl_client"
 require "../net_retry"
+require "../process_exit"
 require "./utils.cr"
 
 module Helm
@@ -112,13 +113,13 @@ module Helm
         # Add new cases to this switch if needed
         case
         when /#{RELEASE_NOT_FOUND}/.match(result[:error])
-          raise ReleaseNotFound.new(result[:error], result[:status].exit_code)
+          raise ReleaseNotFound.new(result[:error], result[:status])
         when /#{REPO_NOT_FOUND}/i.match(result[:error])
-          raise RepoNotFound.new(result[:error], result[:status].exit_code)
+          raise RepoNotFound.new(result[:error], result[:status])
         when /#{CANNOT_REUSE_RELEASE_NAME}/i.match(result[:error])
-          raise CannotReuseReleaseNameError.new(result[:error], result[:status].exit_code)
+          raise CannotReuseReleaseNameError.new(result[:error], result[:status])
         else
-          raise HelmCMDException.new(result[:error], result[:status].exit_code)
+          raise HelmCMDException.new(result[:error], result[:status])
         end
       end
       result
@@ -129,6 +130,11 @@ module Helm
 
       def initialize(message : String?, exit_code : Int32, cause : Exception? = nil)
         super(MSG_TEMPLATE % {exit_code, message}, cause)
+      end
+
+      # A command killed by a signal is named by the signal.
+      def initialize(message : String?, status : Process::Status, cause : Exception? = nil)
+        super("helm CMD failed, #{ProcessExit.describe(status)}, error: #{message}", cause)
       end
     end
 

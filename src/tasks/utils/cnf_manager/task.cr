@@ -112,6 +112,9 @@ module CNFManager
           # the reason (#2832); a skip would cost the CNF the test (#2806).
           logger.error { "#{result.testcase}: #{ex.message}" }
           result.error("#{result.testcase} not run: #{ex.message}")
+        rescue ex : LitmusManager::VerdictReadError
+          logger.error { "#{result.testcase}: #{ex.message}" }
+          result.error("#{result.testcase} not judged: #{ex.message}")
         rescue ex
           result.error("Unexpected error occurred")
           logger.error { ex.message }

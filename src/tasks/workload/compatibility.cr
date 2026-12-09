@@ -980,7 +980,7 @@ scored_task "helm_chart_valid",
       else
         failing += 1
         errors = findings.select(&.starts_with?("[ERROR]"))
-        first = errors.first? || output.lines.map(&.strip).reject(&.empty?).last? || "helm lint exited #{status.exit_code}"
+        first = errors.first? || output.lines.map(&.strip).reject(&.empty?).last? || "helm lint failed, #{ProcessExit.describe(status)}"
         result.append_description("chart #{deployment_name}: lint failed: #{findings.empty? ? output : findings.join("; ")}")
         result.add_impacted_resource("HelmChart", deployment_name, reason: first)
       end

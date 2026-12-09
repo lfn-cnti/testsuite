@@ -21,6 +21,12 @@ module LitmusManager
       super("litmus fault #{fault} could not be #{step}: #{reason}")
     end
   end
+
+  # Raised when an experiment's verdict cannot be read, even after retries:
+  # the experiment's outcome is unknown, so the test ends ERROR with this
+  # message rather than recording a failure the CNF did not have.
+  class VerdictReadError < Exception
+  end
   NODE_LABEL = "kubernetes.io/hostname"
   #https://raw.githubusercontent.com/litmuschaos/chaos-operator/v2.14.x/deploy/operator.yaml
   LITMUS_OPERATOR = "https://litmuschaos.github.io/litmus/litmus-operator-v#{LitmusManager::Version}.yaml"
@@ -132,12 +138,18 @@ module LitmusManager
   end
 
   private def self.get_status_info(chaos_resource, test_name, output_format, namespace) : {Int32, String}
+    status_code, status_response, _ = read_status_info(chaos_resource, test_name, output_format, namespace)
+    {status_code, status_response}
+  end
+
+  # The read with kubectl's stderr, for a caller that reports why it failed.
+  private def self.read_status_info(chaos_resource, test_name, output_format, namespace) : {Int32, String, String}
     status_cmd = "kubectl get #{chaos_resource}.#{LITMUS_K8S_DOMAIN} #{test_name} -n #{namespace} -o '#{output_format}'"
     Log.info { "Getting litmus status info: #{status_cmd}" }
-    status_code = Process.run("#{status_cmd}", shell: true, output: status_response = IO::Memory.new, error: stderr = IO::Memory.new).exit_code
+    status_code = ProcessExit.code(Process.run("#{status_cmd}", shell: true, output: status_response = IO::Memory.new, error: stderr = IO::Memory.new))
     status_response = status_response.to_s
     Log.info { "status_code: #{status_code}, response: #{status_response}" }
-    {status_code, status_response}
+    {status_code, status_response, stderr.to_s.strip}
   end
 
   private def self.get_status_info_until(chaos_resource, test_name, output_format, timeout, namespace, status : String? = nil, &block)
@@ -449,12 +461,26 @@ module LitmusManager
                                result : CNFManager::TestCaseResult? = nil,
                                target : String? = nil) : Bool
     logger = Log.for("LitmusManager.check_chaos_verdict")
-    _, verdict = get_status_info("chaosresult", chaos_result_name, "jsonpath={.status.experimentStatus.verdict}", namespace)
+    # A read that failed (kubectl killed, the API server briefly away) says
+    # nothing about the experiment: it is retried, and if it keeps failing
+    # the run ends as a command error, never as a failed experiment. The
+    # engine is deleted first, as after any verdict.
+    engine_name = chaos_result_name.to_s.rchop("-#{chaos_experiment_name}")
+    verdict_code, verdict, verdict_error = 1, "", ""
+    3.times do |attempt|
+      sleep 2.seconds if attempt > 0
+      verdict_code, verdict, verdict_error = read_status_info("chaosresult", chaos_result_name, "jsonpath={.status.experimentStatus.verdict}", namespace)
+      break if verdict_code == 0
+    end
+    unless verdict_code == 0
+      delete_engine(engine_name, namespace)
+      cause = verdict_error.lines.last?.try(&.strip).presence
+      raise VerdictReadError.new("the verdict of chaosresult #{chaos_result_name} in #{namespace} could not be read (kubectl exit code #{verdict_code}#{cause ? ": #{cause}" : ""})")
+    end
     passed = verdict == "Pass"
 
     status_code, raw_chaos_result = get_status_info("chaosresult", chaos_result_name, "json", namespace)
     raw_chaos_result = "" unless status_code == 0
-    engine_name = chaos_result_name.to_s.rchop("-#{chaos_experiment_name}")
     status_code, raw_engine = get_status_info("chaosengine", engine_name, "json", namespace)
     raw_engine = "" unless status_code == 0
 
