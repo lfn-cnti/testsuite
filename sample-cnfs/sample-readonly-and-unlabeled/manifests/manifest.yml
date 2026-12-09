@@ -1,0 +1,60 @@
+# Its own namespace, open to the busybox pods below: CI clusters enforce Pod
+# Security restricted wherever the CNF does not say otherwise.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: readonly-and-unlabeled
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+---
+# A Deployment whose only container has a read-only root file system: the
+# filesystem chaos faults cannot be injected into it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: readonly-rootfs
+  name: readonly-rootfs
+  namespace: readonly-and-unlabeled
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: readonly-rootfs
+  template:
+    metadata:
+      labels:
+        app: readonly-rootfs
+    spec:
+      containers:
+      - image: busybox:1.36
+        command: ["/bin/sleep", "infinity"]
+        name: readonly-rootfs
+        securityContext:
+          readOnlyRootFilesystem: true
+        resources: {}
+---
+# A Deployment whose selector has only matchExpressions: Kubernetes accepts it,
+# but the chaos tests find no selector label for litmus to target it by.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: expression-selector
+  namespace: readonly-and-unlabeled
+spec:
+  replicas: 1
+  selector:
+    matchExpressions:
+    - key: app
+      operator: In
+      values: [expression-selector]
+  template:
+    metadata:
+      labels:
+        app: expression-selector
+    spec:
+      containers:
+      - image: busybox:1.36
+        command: ["/bin/sleep", "infinity"]
+        name: expression-selector
+        resources: {}

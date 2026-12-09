@@ -22,10 +22,10 @@ spec:
             - name: TOTAL_CHAOS_DURATION
               value: '<%= @total_chaos_duration %>'
 
-            # empty means the pod's first container; the value used to be
-            # hard-coded to "coredns", which no other CNF has
+            # A container whose /etc/resolv.conf can be rewritten (#2910): litmus
+            # defaults to the pod's first container, which may mount it read-only.
             - name: TARGET_CONTAINER
-              value: ''
+              value: '<%= @target_container %>'
 
             - name: CONTAINER_RUNTIME
               value: '<%= @container_runtime %>'
