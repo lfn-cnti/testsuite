@@ -170,3 +170,18 @@ describe "LitmusManager helper pods denied by admission (#2938)" do
     LitmusManager.helper_probe_pod("ocudu", nil, "pod-network-latency-sa").dig?("spec", "nodeName").should be_nil
   end
 end
+
+describe "LitmusManager.not_applicable_uninjected? (#2910)" do
+  it "is not applicable when nothing could be injected and nothing failed", tags: ["points"] do
+    LitmusManager.not_applicable_uninjected?(true, 0, 2).should be_true
+  end
+
+  it "keeps a failure elsewhere, a workload litmus cannot target by label among them", tags: ["points"] do
+    LitmusManager.not_applicable_uninjected?(false, 0, 2).should be_false
+  end
+
+  it "judges a run that injected into some workload, or found none it could not inject", tags: ["points"] do
+    LitmusManager.not_applicable_uninjected?(true, 1, 2).should be_false
+    LitmusManager.not_applicable_uninjected?(true, 0, 0).should be_false
+  end
+end

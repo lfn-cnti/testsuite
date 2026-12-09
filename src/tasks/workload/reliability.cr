@@ -698,7 +698,7 @@ scored_task "pod_io_stress",
 
       test_passed
     end
-    if injected == 0 && memory_backed > 0
+    if LitmusManager.not_applicable_uninjected?(task_response, injected, memory_backed)
       result.na("pod_io_stress not applicable: the root filesystem is memory backed, so the io stress file would stress memory instead of I/O; see the details")
       next
     end
@@ -729,9 +729,28 @@ scored_task "pod_dns_error",
     next unless runtime
     container_runtime, socket_path = runtime
 
+    # The fault's dns_interceptor rewrites the target container's
+    # /etc/resolv.conf, which the runtime mounts read-only with a read-only
+    # root file system: the injection then fails with "exit status 1" and the
+    # CNF is never tested (#2910). So the fault runs once per workload, into
+    # its first container that can be written to. A read-only resolv.conf does
+    # not make the CNF tolerate DNS failures, it only blocks this way of
+    # injecting them: such a workload is named in the details and not judged,
+    # and the test is not applicable when no workload could be injected.
+    injected = 0
+    read_only = 0
     begin
-      task_response, tested = chaos_resource_test(args, config, result, t.name) do |resource, _, _, target_label|
+      task_response, tested = chaos_resource_test(args, config, result, t.name, check_containers: false) do |resource, containers, _, target_label|
         app_namespace = resource[:namespace]
+        target_container = LitmusManager.filesystem_fault_target(containers)
+        unless target_container
+          message = "#{resource[:kind]}/#{resource[:name]} in #{resource[:namespace]}: every container has a read-only root file system, so /etc/resolv.conf is read-only and #{t.name} cannot inject its DNS errors"
+          Log.for(t.name).info { message }
+          result.append_description(message)
+          read_only += 1
+          next true
+        end
+        injected += 1
         test_passed = true
         if test_passed
           LitmusManager.install_fault("pod-dns-error", app_namespace, t.name)
@@ -752,7 +771,8 @@ scored_task "pod_dns_error",
             target_label[0],
             target_label[1],
             container_runtime: container_runtime,
-            socket_path: socket_path
+            socket_path: socket_path,
+            target_container: target_container
           ).to_s
           chaos_template_path = File.join(CNF_TEMP_FILES_DIR, "#{chaos_experiment_name}-chaosengine.yml")
           File.write(chaos_template_path, template)
@@ -762,6 +782,10 @@ scored_task "pod_dns_error",
         end
 
         test_passed
+      end
+      if LitmusManager.not_applicable_uninjected?(task_response, injected, read_only)
+        result.na("#{t.name} not applicable: every workload has only containers with a read-only root file system, whose /etc/resolv.conf the pod-dns-error fault cannot rewrite; see the details")
+        next
       end
       chaos_verdict(result, t.name, task_response, tested)
     end

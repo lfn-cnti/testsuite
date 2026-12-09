@@ -21,4 +21,10 @@ describe "Chaos engines and the container runtime" do
       {name, values["SOCKET_PATH"]?}.should eq({name, "/var/run/crio/crio.sock"})
     end
   end
+
+  it "name the container pod-dns-error targets, which the pod's first may not be (#2910)", tags: ["points"] do
+    engine = YAML.parse(ChaosTemplates::PodDnsError.new("t", "pod-dns-error", "ns", "deployment", "app", "web", target_container: "writable").to_s)
+    env = engine.dig("spec", "experiments", 0, "spec", "components", "env").as_a
+    env.find { |e| e["name"].as_s == "TARGET_CONTAINER" }.not_nil!["value"].as_s.should eq "writable"
+  end
 end

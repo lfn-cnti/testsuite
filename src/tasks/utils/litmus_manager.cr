@@ -573,13 +573,25 @@ module LitmusManager
     nil
   end
 
+  # Whether a chaos test that injected into no workload is not applicable:
+  # only when some workloads could not be injected for a reason of the
+  # cluster or the image (`uninjectable`: a read-only root file system for
+  # pod_dns_error, a memory-backed one for pod_io_stress) and nothing failed.
+  # A finding elsewhere (a workload litmus cannot target by label) still fails
+  # the test through chaos_verdict (#2910).
+  def self.not_applicable_uninjected?(passed : Bool, injected : Int32, uninjectable : Int32) : Bool
+    passed && injected == 0 && uninjectable > 0
+  end
+
   # Name of the first application container a root-filesystem fault
-  # (disk_fill's `dd`, pod_io_stress's `fio`) can be injected into, or nil when
-  # every container mounts a read-only root file system. Both litmus helpers
-  # write a file into the target container's root file system, so a read-only
-  # one makes the injection fail in ChaosInject ("Read-only file system" /
-  # "exit status 1"); and both default to the pod's first container, so the
-  # engine must name a writable one explicitly.
+  # (disk_fill's `dd`, pod_io_stress's `fio`, pod_dns_error's rewrite of
+  # /etc/resolv.conf) can be injected into, or nil when every container mounts
+  # a read-only root file system. The litmus helpers write into the target
+  # container's root file system, so a read-only one makes the injection fail
+  # in ChaosInject ("Read-only file system" / "exit status 1"); and they
+  # default to the pod's first container, so the engine must name a writable
+  # one explicitly. With a read-only root file system the runtime mounts
+  # /etc/resolv.conf read-only too.
   def self.filesystem_fault_target(containers : JSON::Any) : String?
     containers.as_a.each do |container|
       read_only = container.dig?("securityContext", "readOnlyRootFilesystem").try(&.as_bool?)
