@@ -1193,10 +1193,13 @@ scored_task "specialized_init_system",
     not_inspected.each { |line| result.append_description("Not inspected: #{line}") }
     if error_occurred
       result.skipped("Init systems not checked: the CNF's pods could not be listed, see the details")
-    elsif checked_inits.empty? && task_response && !not_inspected.empty?
-      result.skipped(inspection_skip_message("Init systems not checked", not_inspected))
     elsif !resources_checked
       result.skipped("Init systems not checked: the CNF has no workload with pods to inspect")
+    elsif checked_inits.empty? && task_response
+      # No container's PID 1 was read, whether listed as not inspected or
+      # because the workloads have no pods: nothing to pass on (#2898), as
+      # system_init_not_used does.
+      result.skipped(inspection_skip_message("Init systems not checked", not_inspected))
     elsif !task_response
       result.failed("Containers do not use specialized init systems (ভ_ভ) ރ")
     else

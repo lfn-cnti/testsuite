@@ -268,6 +268,17 @@ describe "Microservice" do
     result = ShellCmd.cnf_uninstall()
   end
 
+  it "'specialized_init_system' should skip when the CNF's workloads have no pods", tags: ["specialized_init_system"] do
+    # A Deployment scaled to zero: no container's PID 1 can be read, so there
+    # is nothing to pass (#2898).
+    ShellCmd.cnf_install("--cnf-config sample-cnfs/sample_pod_owner_no_pods/cnti-testsuite.yaml")
+    result = ShellCmd.run_testsuite("specialized_init_system")
+    (/Init systems not checked: no container of the CNF could be inspected/ =~ result[:output]).should_not be_nil
+    verify_task_result("specialized_init_system", "skipped")
+  ensure
+    result = ShellCmd.cnf_uninstall()
+  end
+
   it "'specialized_init_system' should fail if pods do not use specialized init systems", tags: ["specialized_init_system"] do
     ShellCmd.cnf_install("--cnf-config ./sample-cnfs/sample-coredns-cnf")
     result = ShellCmd.run_testsuite("specialized_init_system")
