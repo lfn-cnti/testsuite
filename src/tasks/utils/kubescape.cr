@@ -268,17 +268,27 @@ module Kubescape
       end
     end
 
+    # A container-scoped path: a Pod's spec.containers[1], a workload's
+    # spec.template.spec.containers[1], a CronJob's
+    # spec.jobTemplate.spec.template.spec.containers[1].
+    CONTAINER_PATH = /^spec\.(?:jobTemplate\.spec\.)?(?:template\.spec\.)?(containers|initContainers|ephemeralContainers)\[(\d+)\]/
+
     # The container a path like spec.template.spec.containers[1].x refers to,
     # by name, looked up in the live object; nil when the path is not
     # container-scoped or the object cannot be read.
     def container_for(path : String) : String?
-      match = path.match(/^spec\.(?:template\.spec\.)?(containers|initContainers|ephemeralContainers)\[(\d+)\]/)
-      return nil unless match
-      spec = KubectlClient::Get.resource(kind, name, namespace)
-      pod_spec = spec.dig?("spec", "template", "spec") || spec.dig?("spec")
-      pod_spec.try(&.dig?(match[1])).try(&.as_a?).try(&.[match[2].to_i]?).try(&.dig?("name")).try(&.as_s?)
+      return nil unless path.matches?(CONTAINER_PATH)
+      TestResource.container_named_by(KubectlClient::Get.resource(kind, name, namespace), path)
     rescue
       nil
+    end
+
+    # The name of the container `path` refers to in `object`, or nil.
+    def self.container_named_by(object : JSON::Any, path : String) : String?
+      match = path.match(CONTAINER_PATH)
+      return nil unless match
+      pod_spec = KubectlClient::Get.pod_spec_of(object)
+      pod_spec.try(&.dig?(match[1])).try(&.as_a?).try(&.[match[2].to_i]?).try(&.dig?("name")).try(&.as_s?)
     end
   end
 

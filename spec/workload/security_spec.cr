@@ -471,6 +471,27 @@ describe "Security" do
     end
   end
 
+  it "'non_root_containers' should judge containers it cannot observe from the manifest and the image", tags: ["security"] do
+    begin
+      # Suspended CronJobs: no process of theirs runs during the test (#2898).
+      ShellCmd.cnf_install("--cnf-config ./sample-cnfs/sample-unobserved-containers")
+      result = ShellCmd.run_testsuite("non_root_containers")
+      result[:status].exit_code.should eq(1)
+      verify_task_result("non_root_containers", "failed")
+      results = YAML.parse(File.read(CNFManager::Points::Results.latest))
+      item = results["items"].as_a.find { |i| i["name"] == "non_root_containers" }.not_nil!
+      impacted = item["impacted_resources"].as_a
+      # busybox has no USER: root, from the image.
+      root = impacted.find { |r| r["name"] == "unobserved-root" }.not_nil!
+      (root["reason"].as_s =~ /^not observed; would run as uid 0 gid 0, from the image \(no USER\)/).should_not be_nil
+      # pause runs as 65535:65535: not a failure, noted as undeclared.
+      impacted.any? { |r| r["name"] == "unobserved-nonroot" }.should be_false
+      (item["details"].as_a.map(&.as_s).join("\n") =~ /CronJob unobserved-nonroot container task would run as uid 65535 gid 65535 \(not observed; from the image \(USER 65535:65535\)\)/).should_not be_nil
+    ensure
+      result = ShellCmd.cnf_uninstall()
+    end
+  end
+
   it "'non_root_containers' should fail on a cnf that has containers running with root user or user with root group memberships", tags: ["security"] do
     begin
       ShellCmd.cnf_install("--cnf-config ./sample-cnfs/sample-coredns-cnf")
