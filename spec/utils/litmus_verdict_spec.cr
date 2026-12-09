@@ -89,3 +89,84 @@ describe "LitmusManager skipped experiments" do
     LitmusManager.take_skipped.should eq([] of String)
   end
 end
+
+describe "LitmusManager helper pods denied by admission (#2938)" do
+  vap = %(pods "pod-network-latency-helper-x7k2p" is forbidden: ValidatingAdmissionPolicy 'restrict-node-selection' with binding 'restrict-node-selection-binding' denied request: Setting the nodeName field is prohibited.)
+
+  it "reads the denial litmus reports for a helper it could not create", tags: ["points"] do
+    raw = {status: {experimentStatus: {verdict: "Fail", errorOutput: {errorCode: "GENERIC_ERROR", reason: "unable to create helper pod: #{vap}"}}}}.to_json
+    LitmusManager.helper_creation_denial(raw).should eq "ValidatingAdmissionPolicy 'restrict-node-selection' with binding 'restrict-node-selection-binding' denied request: Setting the nodeName field is prohibited."
+  end
+
+  it "reads the ChaosResult of a pod-network-latency run whose helper a ValidatingAdmissionPolicy denied", tags: ["points"] do
+    # As recorded on kind (Kubernetes v1.37.0) with go-runner 3.34.0 and a
+    # policy that sets no reason of its own: the default reason, Forbidden.
+    raw = {status: {experimentStatus: {phase: "Error", verdict: "Error", errorOutput: {errorCode: "GENERIC_ERROR", reason: %({"errorCode":"GENERIC_ERROR","phase":"ChaosInject","reason":"unable to create helper pod: pods \\"pod-network-latency-helper-pt8eyq\\" is forbidden: ValidatingAdmissionPolicy 'restrict-node-selection' with binding 'restrict-node-selection-binding' denied request: Setting the nodeName field is prohibited."})}}}}.to_json
+    LitmusManager.helper_creation_denial(raw).should eq "ValidatingAdmissionPolicy 'restrict-node-selection' with binding 'restrict-node-selection-binding' denied request: Setting the nodeName field is prohibited."
+  end
+
+  it "reads the denial of a ValidatingAdmissionPolicy with reason Invalid", tags: ["points"] do
+    invalid = %(unable to create helper pod: Pod "pod-memory-hog-helper-q1w2e" is invalid: : ValidatingAdmissionPolicy 'restrict-node-selection' with binding 'restrict-node-selection-binding' denied request: Setting the nodeName field is prohibited.)
+    raw = {status: {experimentStatus: {verdict: "Fail", errorOutput: {errorCode: "GENERIC_ERROR", reason: invalid}}}}.to_json
+    LitmusManager.helper_creation_denial(raw).should eq "ValidatingAdmissionPolicy 'restrict-node-selection' with binding 'restrict-node-selection-binding' denied request: Setting the nodeName field is prohibited."
+    other = {status: {experimentStatus: {verdict: "Fail", errorOutput: {errorCode: "GENERIC_ERROR", reason: %(unable to create helper pod: Pod "h" is invalid: spec.containers[0].image: Required value)}}}}.to_json
+    LitmusManager.helper_creation_denial(other).should be_nil
+  end
+
+  it "reads a webhook's denial, which carries no resource prefix", tags: ["points"] do
+    webhook = %(unable to create helper pod: admission webhook "validate.kyverno.svc-fail" denied the request: policy Pod/cnti-default/h for resource violation: restrict-node-selection: Setting the nodeName field is prohibited.)
+    raw = {status: {experimentStatus: {verdict: "Fail", errorOutput: {errorCode: "GENERIC_ERROR", reason: webhook}}}}.to_json
+    LitmusManager.helper_creation_denial(raw).should eq %(admission webhook "validate.kyverno.svc-fail" denied the request: policy Pod/cnti-default/h for resource violation: restrict-node-selection: Setting the nodeName field is prohibited.)
+  end
+
+  it "does not take RBAC or an unreachable webhook for a denial", tags: ["points"] do
+    rbac = {status: {experimentStatus: {verdict: "Fail", errorOutput: {errorCode: "GENERIC_ERROR", reason: %(unable to create helper pod: pods is forbidden: User "system:serviceaccount:cnti-default:pod-network-latency-sa" cannot create resource "pods" in API group "" in the namespace "cnti-default")}}}}.to_json
+    LitmusManager.helper_creation_denial(rbac).should be_nil
+    unreachable = {status: {experimentStatus: {verdict: "Fail", errorOutput: {errorCode: "GENERIC_ERROR", reason: %(unable to create helper pod: Internal error occurred: failed calling webhook "validate.kyverno.svc-fail": context deadline exceeded)}}}}.to_json
+    LitmusManager.helper_creation_denial(unreachable).should be_nil
+  end
+
+  it "tells RBAC from a policy whose own message says it cannot create the resource", tags: ["points"] do
+    policy = %(The Pod "cnti-litmus-helper-probe" is invalid: : ValidatingAdmissionPolicy 'no-pinning' with binding 'b' denied request: cannot create resource pods with spec.nodeName)
+    LitmusManager.admission_denial?(policy).should be_true
+    impersonation = %(Error from server (Forbidden): users "system:serviceaccount:cnti-default:pod-network-latency-sa" is forbidden: User "ci" cannot impersonate resource "serviceaccounts" in API group "" in the namespace "cnti-default")
+    LitmusManager.admission_denial?(impersonation).should be_false
+  end
+
+  it "reads it when litmus wraps it in the helper's JSON report", tags: ["points"] do
+    helper = {source: "pod-dns-error-runner", errorCode: "GENERIC_ERROR", reason: %(unable to create helper pod: pods "h" is forbidden: admission webhook "validate.kyverno.svc" denied the request: no nodeName)}.to_json
+    raw = {status: {experimentStatus: {verdict: "Error", errorOutput: {errorCode: "GENERIC_ERROR", reason: helper}}}}.to_json
+    LitmusManager.helper_creation_denial(raw).should eq %(admission webhook "validate.kyverno.svc" denied the request: no nodeName)
+  end
+
+  it "ignores any other failure", tags: ["points"] do
+    other_helper = {status: {experimentStatus: {verdict: "Fail", errorOutput: {errorCode: "GENERIC_ERROR", reason: "unable to create helper pod: the server was unable to return a response in the time allotted"}}}}.to_json
+    LitmusManager.helper_creation_denial(other_helper).should be_nil
+    probe = {status: {experimentStatus: {verdict: "Fail", failStep: "AUT: Running check failed"}}}.to_json
+    LitmusManager.helper_creation_denial(probe).should be_nil
+    LitmusManager.helper_creation_denial("not json").should be_nil
+  end
+
+  it "strips kubectl's and the API server's prefixes from a dry run's error", tags: ["points"] do
+    LitmusManager.admission_reason("Error from server (Forbidden): error when creating \"/tmp/p.json\": #{vap}\n").should eq "ValidatingAdmissionPolicy 'restrict-node-selection' with binding 'restrict-node-selection-binding' denied request: Setting the nodeName field is prohibited."
+    LitmusManager.admission_reason(%(The Pod "cnti-litmus-helper-probe" is invalid: : ValidatingAdmissionPolicy 'cnti-spec-restrict-node-selection' with binding 'b' denied request: Setting the nodeName field is prohibited.)).should eq "ValidatingAdmissionPolicy 'cnti-spec-restrict-node-selection' with binding 'b' denied request: Setting the nodeName field is prohibited."
+    LitmusManager.admission_reason(%(Error from server: error when creating "/tmp/p.json": admission webhook "validate.kyverno.svc-fail" denied the request: no nodeName)).should eq %(admission webhook "validate.kyverno.svc-fail" denied the request: no nodeName)
+    LitmusManager.admission_reason("something else").should eq "something else"
+  end
+
+  it "takes the denial's line, not a warning kubectl prints before it", tags: ["points"] do
+    stderr = "Warning: would violate PodSecurity \"restricted:latest\": allowPrivilegeEscalation != false\nError from server (Forbidden): error when creating \"/tmp/p.json\": pods \"cnti-litmus-helper-probe\" is forbidden: ValidatingAdmissionPolicy 'restrict-node-selection' with binding 'b' denied request: Setting the nodeName field is prohibited.\n"
+    LitmusManager.admission_denial?(stderr).should be_true
+    LitmusManager.admission_reason(stderr).should eq "ValidatingAdmissionPolicy 'restrict-node-selection' with binding 'b' denied request: Setting the nodeName field is prohibited."
+    LitmusManager.admission_denial?("Warning: would violate PodSecurity\nUnable to connect to the server: dial tcp: i/o timeout").should be_false
+  end
+
+  it "builds the probe as the fault's service account, pinned to a node or left to the scheduler", tags: ["points"] do
+    pinned = LitmusManager.helper_probe_pod("ocudu", "worker-1", "pod-network-latency-sa")
+    pinned.dig("metadata", "namespace").should eq "ocudu"
+    pinned.dig("spec", "nodeName").should eq "worker-1"
+    pinned.dig("spec", "serviceAccountName").should eq "pod-network-latency-sa"
+    pinned.dig("spec", "containers", 0, "image").as_s.should start_with "litmuschaos.docker.scarf.sh/litmuschaos/go-runner:"
+    LitmusManager.helper_probe_pod("ocudu", nil, "pod-network-latency-sa").dig?("spec", "nodeName").should be_nil
+  end
+end
