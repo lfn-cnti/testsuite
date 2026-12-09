@@ -972,7 +972,13 @@ scored_task "sig_term_handled",
             stop_status = stop[:process].wait
             unless stop_status.success?
               stop_error = ClusterTools.exec_by_node("cat #{stop_error_file}", node)[:output].lines.map(&.strip).reject(&.empty?).first?
-              stop_failure = "the runtime could not stop the container: #{stop_error || "crictl stop exited with #{stop_status.exit_code}"}"
+              # Without crictl's own error the failure may be the local
+              # kubectl exec's, which says nothing of what the runtime did.
+              stop_failure = if stop_error
+                               "the runtime could not stop the container: #{stop_error}"
+                             else
+                               "the stop command on the node failed (#{ProcessExit.describe(stop_status)}) without an error from crictl; whether the runtime stopped the container is not known"
+                             end
             end
           end
           ClusterTools.exec_by_node("rm -f #{stop_error_file}", node)

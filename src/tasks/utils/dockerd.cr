@@ -44,7 +44,7 @@ module Dockerd
   def self.exec!(cli)
     resp = exec(cli)
     unless resp[:status].success?
-      raise "`#{cli}` failed in the dockerd pod (exit #{resp[:status].exit_code}): #{resp[:error].to_s.strip}"
+      raise "`#{cli}` failed in the dockerd pod (#{ProcessExit.describe(resp[:status])}): #{resp[:error].to_s.strip}"
     end
     resp
   end

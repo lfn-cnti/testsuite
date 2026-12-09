@@ -43,7 +43,7 @@ module Kubescape
     Log.info { "stderr: #{stderr.to_s}" }
     StatusLine.pop
     unless status.success? && File.exists?(output_file) && File.size(output_file) > 0
-      reason = stderr.to_s.lines.map(&.strip).find(&.starts_with?("Error:")) || "exit #{status.exit_code}, no report written to #{output_file}"
+      reason = stderr.to_s.lines.map(&.strip).find(&.starts_with?("Error:")) || "#{ProcessExit.describe(status)}, no report written to #{output_file}"
       raise ScanError.new("kubescape scan #{cli.to_s.split(" --").first}: #{reason}")
     end
     {status: status, output: output.to_s, error: stderr.to_s}

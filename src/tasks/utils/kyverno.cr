@@ -167,7 +167,7 @@ module Kyverno
       raise AuditError.new("the Kyverno policy #{policy_path} is not there") unless File.exists?(policy_path)
       cmd = "#{Kyverno.binary_path} apply #{policy_path} --cluster --policy-report"
       result = ShellCmd.run(cmd, "Kyverno::PolicyAudit.run", force_output: true)
-      failures_from(result[:output], exclude_namespaces, result[:status].exit_code, result[:error])
+      failures_from(result[:output], exclude_namespaces, ProcessExit.code(result[:status]), result[:error])
     end
 
     # The failures in the CLI's output. Kyverno 1.19 prints no report when no
