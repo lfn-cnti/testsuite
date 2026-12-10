@@ -75,7 +75,8 @@ class ChaosTemplates
       @deployment_label : String,
       @deployment_label_value : String,
       @target_container : String = "",
-      @container_path : String = "/var/lib/containerd/io.containerd.grpc.v1.cri/containers/",
+      @container_runtime : String = "containerd",
+      @socket_path : String = "/run/containerd/containerd.sock",
       @ephemeral_storage_mebibytes : Int32 = LitmusManager::DISK_FILL_MEBIBYTES
     )
     end

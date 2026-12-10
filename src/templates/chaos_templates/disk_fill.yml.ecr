@@ -38,6 +38,10 @@ spec:
             # empty means the pod's first container, which may be read-only
             - name: TARGET_CONTAINER
               value: '<%= @target_container %>'
-            # the runtime's directory of containers on the node (#2826)
-            - name: CONTAINER_PATH
-              value: '<%= @container_path %>'
+            # the runtime through which the helper finds the target's PID;
+            # it supports docker, containerd, crio
+            - name: CONTAINER_RUNTIME
+              value: '<%= @container_runtime %>'
+            # applicable only for containerd and crio runtime
+            - name: SOCKET_PATH
+              value: '<%= @socket_path %>'

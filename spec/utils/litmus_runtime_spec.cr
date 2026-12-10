@@ -94,28 +94,16 @@ describe "LitmusManager.chaos_charts" do
   end
 end
 
-# disk_fill's helper fills the target's directory under the runtime's
-# container root, which depends on the runtime and the distribution (#2826).
-describe "LitmusManager.detect_container_path" do
-  it "honours the environment override without probing the cluster", tags: ["disk_fill"] do
-    ENV[LitmusManager::CONTAINER_PATH_ENV] = "/custom/containers/"
-    LitmusManager.detect_container_path("containerd").should eq("/custom/containers/")
-  ensure
-    ENV.delete(LitmusManager::CONTAINER_PATH_ENV)
-  end
-
-  it "has a container directory for every runtime the helpers understand", tags: ["disk_fill"] do
-    LitmusManager::RUNTIME_SOCKET_CANDIDATES.keys.each do |runtime|
-      LitmusManager::CONTAINER_PATH_CANDIDATES[runtime]?.should_not be_nil
-    end
-    LitmusManager::CONTAINER_PATH_CANDIDATES["containerd"].first.should eq("/var/lib/containerd/io.containerd.grpc.v1.cri/containers/")
-  end
-end
-
+# disk_fill's helper finds the target's PID through the node's runtime, like
+# the other helper faults. litmus-go has read no CONTAINER_PATH since its
+# #605 (November 2022); without the runtime and socket the helper assumes
+# containerd at /run/containerd/containerd.sock.
 describe "ChaosTemplates::DiskFill" do
-  it "names the runtime's container directory in the engine", tags: ["disk_fill"] do
+  it "names the runtime and its socket in the engine", tags: ["disk_fill"] do
     template = ChaosTemplates::DiskFill.new("engine", "disk-fill", "ns", "deployment", "app", "web",
-      target_container: "web", container_path: "/var/lib/containers/storage/overlay-containers/").to_s
-    template.should contain("- name: CONTAINER_PATH\n              value: '/var/lib/containers/storage/overlay-containers/'")
+      target_container: "web", container_runtime: "crio", socket_path: "/var/run/crio/crio.sock").to_s
+    template.should contain("- name: CONTAINER_RUNTIME\n              value: 'crio'")
+    template.should contain("- name: SOCKET_PATH\n              value: '/var/run/crio/crio.sock'")
+    template.should_not contain("CONTAINER_PATH")
   end
 end
