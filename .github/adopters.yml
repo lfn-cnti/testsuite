@@ -263,7 +263,10 @@ adopters:
   # the RAN attachment, with Multus and the macvlan, static and tuning CNI
   # plugins, storage that follows the pod for node_drain, and renders the
   # chart with Helm v4 (since ellanetworks/core#1946, 21 Nov) into the
-  # manifests the suite applies, after a privileged ella Namespace.
+  # manifests the suite applies, after a privileged ella Namespace. Since
+  # encryption at rest (ellanetworks/core#1975, 3 Dec) the chart mounts the
+  # key from an ella-core-encryption Secret that it does not create; their
+  # job adds one with a random key to the manifests, and so does the canary.
   - name: ellacore
     display_name: Ella Core
     host: github
@@ -288,6 +291,7 @@ adopters:
       mkdir -p .github/cnti/rendered
       {
         printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: ella\n  labels:\n    pod-security.kubernetes.io/enforce: privileged\n---\n'
+        printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: ella-core-encryption\n  namespace: ella\nstringData:\n  key: %s\n---\n' "$(head -c 32 /dev/urandom | base64)"
         "$RUNNER_TEMP/linux-amd64/helm" template ella-core charts/ella-core --namespace ella --skip-tests
       } > .github/cnti/rendered/ella-core.yaml
     prepare_cluster: |
