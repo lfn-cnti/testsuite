@@ -31,6 +31,7 @@ spec:
     spec:
       containers:
       - name: nginx
+        # renovate: datasource=docker depName=nginxinc/nginx-unprivileged
         image: nginxinc/nginx-unprivileged:1.29
         ports:
         - containerPort: 8080

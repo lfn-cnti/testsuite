@@ -16,6 +16,7 @@ spec:
       serviceAccountName: podset-operator
       containers:
         - name: operator
+          # renovate: datasource=docker depName=python
           image: python:3.11-slim
           command: ["python", "-u", "-c"]
           args:

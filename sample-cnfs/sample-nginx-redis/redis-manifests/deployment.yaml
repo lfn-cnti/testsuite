@@ -26,6 +26,7 @@ spec:
     spec:
       containers:
         - name: redis
+          # renovate: datasource=docker depName=redis
           image: redis:6.2
           ports:
             - containerPort: 6379

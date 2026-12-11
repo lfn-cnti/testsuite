@@ -27,6 +27,7 @@ spec:
     spec:
       containers:
       - name: mongodb
+        # renovate: datasource=docker depName=mongo
         image: mongo:7.0
         ports:
         - containerPort: 27017

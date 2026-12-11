@@ -16,6 +16,7 @@ spec:
   dnsPolicy: Default
 
   containers:
+  # renovate: datasource=docker depName=conformance/specialized-init
   - image: conformance/specialized-init:0.1
     name: nginx
     command: ["/tini", "--"]
@@ -42,6 +43,7 @@ spec:
   dnsPolicy: Default
 
   containers:
+  # renovate: datasource=docker depName=conformance/specialized-init
   - image: conformance/specialized-init:0.1
     name: nginx-dumb-init
     command: ["/usr/bin/dumb-init", "--"]
@@ -68,6 +70,7 @@ spec:
   dnsPolicy: Default
 
   containers:
+  # renovate: datasource=docker depName=conformance/specialized-init
   - image: conformance/specialized-init:0.1
     name: nginx-dumb-init
     command: ["/init"]
@@ -95,6 +98,7 @@ spec:
 
   containers:
   # catatonit as shipped with podman (the fixture image predates its inclusion).
+  # renovate: datasource=docker depName=quay.io/podman/stable
   - image: quay.io/podman/stable:v5.8.4
     name: sleep
     command: ["/usr/libexec/podman/catatonit", "--"]

@@ -27,7 +27,8 @@ spec:
     spec:
       initContainers:
       - name: setup
-        image: busybox:1.36
+        # renovate: datasource=docker depName=busybox
+        image: busybox:1.38.0
         command: ["/bin/true"]
         resources:
           requests:
@@ -35,7 +36,8 @@ spec:
             memory: 16Mi
       containers:
       - name: app
-        image: busybox:1.36
+        # renovate: datasource=docker depName=busybox
+        image: busybox:1.38.0
         command: ["/bin/sleep", "2147483647"]
         resources:
           requests:
@@ -44,7 +46,8 @@ spec:
           limits:
             memory: 32Mi
       - name: sidecar
-        image: busybox:1.36
+        # renovate: datasource=docker depName=busybox
+        image: busybox:1.38.0
         command: ["/bin/sleep", "2147483647"]
         resources:
           limits:

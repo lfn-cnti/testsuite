@@ -29,7 +29,8 @@ spec:
     spec:
       containers:
       - name: app
-        image: busybox:1.36
+        # renovate: datasource=docker depName=busybox
+        image: busybox:1.38.0
         command: ["/bin/sleep", "2147483647"]
 ---
 apiVersion: apps/v1
@@ -51,5 +52,6 @@ spec:
     spec:
       containers:
       - name: app
-        image: busybox:1.36
+        # renovate: datasource=docker depName=busybox
+        image: busybox:1.38.0
         command: ["/bin/sleep", "2147483647"]

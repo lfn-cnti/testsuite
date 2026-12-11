@@ -17,6 +17,7 @@ spec:
     runAsNonRoot: true
 
   containers:
+  # renovate: datasource=docker depName=nginxinc/nginx-unprivileged
   - image: nginxinc/nginx-unprivileged:1.29
     name: nginx
     securityContext:

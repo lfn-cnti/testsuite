@@ -23,7 +23,8 @@ spec:
     spec:
       containers:
       - name: app
-        image: busybox:1.36
+        # renovate: datasource=docker depName=busybox
+        image: busybox:1.38.0
         command: ["sh", "-c", "echo cnti-crash-marker: configuration missing; exit 1"]
         # Without a probe the kubelet counts the container Ready for the
         # moment it runs between restarts, and the install can see the

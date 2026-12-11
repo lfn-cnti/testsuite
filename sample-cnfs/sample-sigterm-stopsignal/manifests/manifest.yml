@@ -27,6 +27,7 @@ spec:
         # The nginx image declares STOPSIGNAL SIGQUIT, so the runtime stops
         # the container with SIGQUIT whatever the cluster's feature gates;
         # the command ignores SIGTERM and exits on SIGQUIT.
+        # renovate: datasource=docker depName=nginx
         image: nginx:1.28.0-alpine
         command: ["sh", "-c", "trap 'exit 0' QUIT; trap '' TERM; while :; do sleep 1; done"]
         securityContext:

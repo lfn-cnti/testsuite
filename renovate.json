@@ -27,9 +27,10 @@
       "description": "Container image with tag and digest in a Crystal string, or a YAML image: line, after a '# renovate:' annotation",
       "managerFilePatterns": ["/\\.cr$/", "/\\.ecr$/", "/\\.ya?ml$/"],
       "matchStrings": [
-        "# renovate: datasource=docker depName=(?<depName>[^\\s]+)\\n[^\\S\\n]*(?:image: |\")(?:[^\\s\"@:]+/)?[^\\s\"@:]+:(?<currentValue>[^\\s\"@]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?\"?"
+        "# renovate: datasource=docker depName=(?<depName>[^\\s]+?)(?: versioning=(?<versioning>[^\\s]+))?\\n[^\\S\\n]*(?:-\\s+)?(?:image: \"|image: |\")(?:(?:[^\\s\"@/:]+(?::[0-9]+)?/))*[^\\s\"@/:]+:(?<currentValue>[^\\s\"@]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?\"?"
       ],
-      "datasourceTemplate": "docker"
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "{{#if versioning}}{{{versioning}}}{{else}}docker{{/if}}"
     },
     {
       "customType": "regex",
@@ -59,6 +60,11 @@
       "matchDepNames": ["helm/helm", "lfncnti/cluster-tools", "fluent/fluent-bit", "cr.fluentbit.io/fluent/fluent-bit", "fluent/fluentd-kubernetes-daemonset"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "tool pins"
+    },
+    {
+      "description": "busybox across the sample CNFs: one grouped PR, so a version is reviewed against every fixture at once",
+      "matchDepNames": ["busybox"],
+      "groupName": "busybox"
     },
     {
       "description": "GitHub Actions and CI images: one grouped PR",

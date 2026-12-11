@@ -26,6 +26,7 @@ spec:
     spec:
       containers:
       - name: web
+        # renovate: datasource=docker depName=ghcr.io/jitsi/web versioning=regex:^stable-(?<major>\d+)$
         image: ghcr.io/jitsi/web:stable-11248
         ports:
         - containerPort: 80

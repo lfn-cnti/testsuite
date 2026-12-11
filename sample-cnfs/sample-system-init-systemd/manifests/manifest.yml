@@ -30,6 +30,7 @@ spec:
     spec:
       containers:
       - name: systemd
+        # renovate: datasource=docker depName=registry.access.redhat.com/ubi9/ubi-init
         image: registry.access.redhat.com/ubi9/ubi-init:9.8
         securityContext:
           privileged: true

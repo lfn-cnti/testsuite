@@ -26,6 +26,7 @@ spec:
     spec:
       containers:
       - name: coredns
+        # renovate: datasource=docker depName=coredns/coredns
         image: coredns/coredns:1.14.6
         args: ["-dns.port=1053"]
         ports:

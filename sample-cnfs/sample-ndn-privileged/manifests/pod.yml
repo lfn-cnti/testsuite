@@ -14,6 +14,7 @@ metadata:
   namespace: nginx-stuff
 spec:
   containers:
+  # renovate: datasource=docker depName=nginxinc/nginx-unprivileged
   - image: nginxinc/nginx-unprivileged:1.29
     name: nginx
     securityContext:
