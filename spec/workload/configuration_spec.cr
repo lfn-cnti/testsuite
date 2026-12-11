@@ -804,11 +804,13 @@ describe CntiTestSuite do
 
   it "'versioned_tag' should fail on an untagged image and pass the versioned container beside it", tags: ["versioned_tag"] do
     begin
+      versioned_image = File.read("sample-cnfs/sample-unversioned-tags/manifests/deployment.yml")[/image: (nginxinc\/nginx-unprivileged:\S+)/, 1]?
+      versioned_image.should_not be_nil
       ShellCmd.cnf_install("--cnf-config ./sample-cnfs/sample-unversioned-tags")
       result = ShellCmd.run_testsuite("versioned_tag")
       result[:status].exit_code.should eq(1)
       (/impacted: Deployment\/unversioned in unversioned \(container untagged\): image nginxinc\/nginx-unprivileged has no tag \(implicitly latest\)/ =~ result[:output]).should_not be_nil
-      (/> Deployment\/unversioned in unversioned container versioned: nginxinc\/nginx-unprivileged:1.29 is versioned/ =~ result[:output]).should_not be_nil
+      (/> Deployment\/unversioned in unversioned container versioned: #{Regex.escape(versioned_image.not_nil!)} is versioned/ =~ result[:output]).should_not be_nil
       verify_task_result("versioned_tag", "failed")
     ensure
       result = ShellCmd.cnf_uninstall()

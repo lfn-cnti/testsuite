@@ -39,6 +39,7 @@ spec:
     spec:
       containers:
       - name: busybox-init
+        # renovate: datasource=docker depName=busybox
         image: busybox:1.38.0
         command: ["/bin/init"]
         volumeMounts:

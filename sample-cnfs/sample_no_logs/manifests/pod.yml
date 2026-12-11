@@ -16,7 +16,8 @@ metadata:
     k8s-app: python3-server
 spec:
   containers:
-  - image: "python:3.10.0-bullseye"
+  # renovate: datasource=docker depName=python
+  - image: python:3.10.0-bullseye
     name: python-http-server
     command: ["/bin/bash", "-c"]
     args: ["-c", "python -m http.server &>/dev/null"]

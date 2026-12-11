@@ -20,6 +20,7 @@ spec:
       # (and provenance) attestation manifest, which skopeo surfaces in the image
       # index as an entry annotated `vnd.docker.reference.type: attestation-manifest`.
       - name: app
+        # renovate: datasource=docker depName=nginx
         image: nginx:1.27
         ports:
         - containerPort: 80

@@ -15,7 +15,8 @@ spec:
         app: zombie-readonly-rootfs
     spec:
       containers:
-      - image: busybox:1.36
+      # renovate: datasource=docker depName=busybox
+      - image: busybox:1.38.0
         command: ["/bin/sleep", "infinity"]
         name: zombie-readonly-rootfs
         securityContext:

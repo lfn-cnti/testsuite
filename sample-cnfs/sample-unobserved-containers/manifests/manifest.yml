@@ -21,7 +21,8 @@ spec:
           restartPolicy: Never
           containers:
           - name: task
-            image: busybox:1.36
+            # renovate: datasource=docker depName=busybox
+            image: busybox:1.38.0
             command: ["true"]
 ---
 apiVersion: batch/v1
@@ -39,4 +40,5 @@ spec:
           restartPolicy: Never
           containers:
           - name: task
+            # renovate: datasource=docker depName=registry.k8s.io/pause
             image: registry.k8s.io/pause:3.10

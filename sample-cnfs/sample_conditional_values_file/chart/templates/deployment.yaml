@@ -14,6 +14,7 @@ spec:
     spec:
       containers:
       - name: {{ .Chart.Name }}
+        # renovate: datasource=docker depName=nginx
         image: nginx:1.19
         ports:
         - containerPort: 80
