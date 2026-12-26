@@ -99,7 +99,7 @@ spec:
   containers:
   # catatonit as shipped with podman (the fixture image predates its inclusion).
   # renovate: datasource=docker depName=quay.io/podman/stable
-  - image: quay.io/podman/stable:v5.8.4
+  - image: quay.io/podman/stable:v5.8.9
     name: sleep
     command: ["/usr/libexec/podman/catatonit", "--"]
     args: ["sleep", "infinity"]
