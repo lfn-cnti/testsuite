@@ -37,7 +37,7 @@ jobs:
         # Run even when the scan fails on a finding, so the result still
         # reaches the Security tab.
         if: always() && hashFiles('trivy-results.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4.39.5
+        uses: github/codeql-action/upload-sarif@v4.39.7
         with:
           sarif_file: 'trivy-results.sarif'
 
@@ -130,7 +130,7 @@ jobs:
 
       - name: Upload Crystal dependency results to GitHub Security tab
         if: always() && steps.sarif.outputs.valid == 'true'
-        uses: github/codeql-action/upload-sarif@v4.39.5
+        uses: github/codeql-action/upload-sarif@v4.39.7
         with:
           sarif_file: 'shards-audit.sarif'
           category: shards-audit
