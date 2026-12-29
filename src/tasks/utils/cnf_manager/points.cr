@@ -362,18 +362,18 @@ module CNFManager
     def self.clean_results_yml
       if File.exists?("#{Results.file}")
         results = File.open("#{Results.file}") { |f| YAML.parse(f) }
-        File.open("#{Results.file}", "w") do |f|
-          # A cleaned file is a run in progress again: no verdict until finalized.
-          YAML.dump({name:              results["name"],
-                     testsuite_version: ReleaseManager::VERSION,
-                     schema_version:    RESULTS_SCHEMA_VERSION,
-                     status:            RUN_STATUS_RUNNING,
-                     exit_code:         nil,
-                     tools:             tool_versions,
-                     platform:          results["platform"]? || CNFManager::Platform.collect,
-                     items:             [] of YAML::Any},
-            f)
-        end
+        # Built before the file is opened for writing: a failure while
+        # gathering it must not leave the results file truncated.
+        # A cleaned file is a run in progress again: no verdict until finalized.
+        doc = {name:              results["name"],
+               testsuite_version: ReleaseManager::VERSION,
+               schema_version:    RESULTS_SCHEMA_VERSION,
+               status:            RUN_STATUS_RUNNING,
+               exit_code:         nil,
+               tools:             tool_versions,
+               platform:          results["platform"]? || CNFManager::Platform.collect,
+               items:             [] of YAML::Any}
+        File.open("#{Results.file}", "w") { |f| YAML.dump(doc, f) }
       end
     end
 
@@ -587,6 +587,8 @@ module CNFManager
       end
       result_items << YAML::Any.new(item_node)
 
+      # Gathered before the file is opened for writing, which truncates it.
+      tools = tool_versions
       File.open("#{Results.file}", "w") do |f|
         YAML.dump({name:              results["name"],
                    testsuite_version: ReleaseManager::VERSION,
@@ -594,7 +596,7 @@ module CNFManager
                    status:            results["status"],
                    command:           "#{Process.executable_path} #{ARGV.join(" ")}",
                    exit_code:         results["exit_code"],
-                   tools:             tool_versions,
+                   tools:             tools,
                    # Recorded once when the file was created (#2902): the
                    # cluster the run is about to use, kept through every test.
                    platform:          results["platform"]?,
