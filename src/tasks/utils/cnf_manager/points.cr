@@ -339,7 +339,9 @@ module CNFManager
 
     # Versions of the tools whose verdicts the results file contains, so two
     # runs can be compared for what they measured with (#2602): the pins the
-    # suite installs, which ToolInstall's version markers keep in step.
+    # suite installs, which ToolInstall's version markers keep in step. The
+    # vulnerability database has no pin to record: it is the build in the
+    # cache, which changes daily, or null when none is installed.
     def self.tool_versions
       {
         kubescape:             Setup::KUBESCAPE_VERSION,
@@ -348,6 +350,7 @@ module CNFManager
         kyverno:               Kyverno::VERSION,
         kyverno_policies:      Kyverno::POLICIES_BRANCH,
         litmus:                LitmusManager::Version,
+        vulnerability_db:      VulnerabilityDB.recorded,
       }
     end
     # Top-level `status` while the run is in progress. The file is rewritten

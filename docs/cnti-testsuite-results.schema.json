@@ -60,7 +60,7 @@
       "$ref": "#/$defs/summary"
     },
     "tools": {
-      "description": "Versions of the tools whose verdicts this file contains, as pinned by the test suite: kubescape and the regolibrary release its framework comes from, the kyverno CLI and the policies branch, and LitmusChaos. Two runs that disagree with different values here measured with different rulers.",
+      "description": "Versions of the tools whose verdicts this file contains, as pinned by the test suite: kubescape and the regolibrary release its framework comes from, the kyverno CLI and the policies branch, and LitmusChaos; and the vulnerability database build in the suite's cache, which is not pinned. Two runs that disagree with different values here measured with different rulers.",
       "type": "object",
       "required": [
         "kubescape",
@@ -95,6 +95,36 @@
         "litmus": {
           "description": "LitmusChaos operator and chaos-charts version.",
           "type": "string"
+        },
+        "vulnerability_db": {
+          "description": "The Grype vulnerability database in the suite's cache when the file was written, which the image vulnerability scan reads. Unlike the other tools it is not pinned: the daily build changes without any change to the suite or the CNF. Null when no database is installed.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "schema_version",
+            "built",
+            "source"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "schema_version": {
+              "description": "Grype database schema version.",
+              "type": "string"
+            },
+            "built": {
+              "description": "When the database was built (RFC 3339, UTC).",
+              "type": "string"
+            },
+            "source": {
+              "description": "latest: the newest build Grype published when the suite last checked (at most daily). pinned: the build the suite pins for its own specs (CNTI_TESTSUITE_VULNERABILITY_DB=pinned).",
+              "enum": [
+                "latest",
+                "pinned"
+              ]
+            }
+          }
         }
       }
     },

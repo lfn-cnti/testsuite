@@ -92,6 +92,22 @@ namespace "setup" do
     end
   end
 
+  # Not part of `setup`: the database is about 4 GB once imported, and only
+  # the image vulnerability scan reads it.
+  desc "Installs the vulnerability database Kubescape's image scan reads"
+  task "vulnerability_db", ["setup:install_kubescape"] do |_, args|
+    logger = SLOG.for("vulnerability_db")
+    begin
+      installed = VulnerabilityDB.ensure
+      stdout_success "Vulnerability database installed: #{installed.source} build of #{installed.listing.built} " +
+                     "(schema #{installed.listing.schema_version})"
+    rescue ex : VulnerabilityDB::Error
+      logger.error { ex.message }
+      stdout_failure("Task 'vulnerability_db' failed: #{ex.message}")
+      exit(1)
+    end
+  end
+
   desc "Uninstall Kubescape"
   task "uninstall_kubescape" do |_, args|
     logger = SLOG.for("setup:uninstall_kubescape").info { "Uninstall kubescape tool" }

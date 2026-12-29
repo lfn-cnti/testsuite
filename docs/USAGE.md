@@ -321,6 +321,10 @@ tools:                            # versions of the tools whose verdicts the fil
   kyverno: 1.19.0
   kyverno_policies: release-1.19
   litmus: 3.31.0
+  vulnerability_db:               # the database build in the cache; null when none is installed
+    schema_version: v6.1.11
+    built: "2026-12-28T06:27:11Z"
+    source: latest
 platform:                         # the cluster the tests ran on (null when it could not be queried)
   kubernetes: v1.32.0
   provider: kind                  # from the nodes' providerID; none when absent
@@ -391,6 +395,7 @@ What counts as a finding in the Kubescape, Kyverno and LitmusChaos based tests d
 | `kyverno` | Kyverno CLI version. |
 | `kyverno_policies` | Branch of [kyverno/policies](https://github.com/kyverno/policies) the audit policies are taken from. |
 | `litmus` | LitmusChaos operator and chaos-charts version. |
+| `vulnerability_db` | The [Grype](https://github.com/anchore/grype) vulnerability database build in the suite's cache when the file was written: `schema_version`, `built` (RFC 3339) and `source` (`latest` or `pinned`, see `CNTI_TESTSUITE_VULNERABILITY_DB`). Null when no database is installed. It is not a pin: the suite refreshes it at most once a day, so two runs of the same CNF can differ by this build alone. |
 
 ##### `summary` fields
 
@@ -956,6 +961,7 @@ CNTI_TESTSUITE_NETWORK_RETRY_BACKOFF=10   # base seconds between attempts (attem
 #### Other environment variables:
 
 - **CNTI_TESTSUITE_DIR**: the suite home (default `~/.cnti-testsuite`): where `config.yml` is looked up and where the tools the suite installs for itself are cached under `tools/`. Each cached tool carries a `<tool>.version` marker with the version it was installed at; a suite that pins a different version reinstalls it on the next run, so the cache never serves a stale tool.
+- **CNTI_TESTSUITE_VULNERABILITY_DB**: which vulnerability database build `setup:vulnerability_db` installs: `latest` (default), the newest build Grype publishes, checked at most once a day, or `pinned`, the build the suite pins for its specs. The database is imported under `tools/kubescape/vulnerability-db/` and takes about 4 GB of disk, plus the 250 MB archive while it is imported.
 - **CNTI_TESTSUITE_FORCE_INSTALL**: set (to any value) to reinstall the suite-managed local Helm even when an installation is already present.
 - **CNTI_TESTSUITE_ENV**: set to `TEST` for test-mode shortcuts (smaller samples, quicker checks). Used by the spec suite; not meant for normal runs.
 - **CNTI_TESTSUITE_RESULTS_DIR**: redirect the results directory; see [Results file](#results-file).
