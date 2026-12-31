@@ -61,7 +61,8 @@ def validate_against_schema(instance : YAML::Any, schema : JSON::Any, defs : JSO
     end
   end
 
-  if props = schema["properties"]?
+  # A nullable object that is null has no keys to check.
+  if (props = schema["properties"]?) && instance.as_h?
     if additional.try(&.as_bool?) == false
       instance.as_h.each_key do |k|
         raise "#{path}: unexpected key '#{k.as_s}' not declared in schema" unless props.as_h.has_key?(k.as_s)

@@ -249,6 +249,13 @@ describe "SampleUtils" do
     doc["tools"]["kyverno"].as_s.should eq(Kyverno::VERSION)
     doc["tools"]["kyverno_policies"].as_s.should eq(Kyverno::POLICIES_BRANCH)
     doc["tools"]["litmus"].as_s.should eq(LitmusManager::Version)
+    # The build in the cache, or null: the key is always written.
+    if recorded = VulnerabilityDB.recorded
+      doc["tools"]["vulnerability_db"]["built"].as_s.should eq(recorded[:built])
+      doc["tools"]["vulnerability_db"]["source"].as_s.should eq(recorded[:source])
+    else
+      doc["tools"]["vulnerability_db"].raw.should be_nil
+    end
     CNFManager::Points.finalize_results!
     doc = File.open("#{CNFManager::Points::Results.file}") { |file| YAML.parse(file) }
     doc["tools"]["litmus"].as_s.should eq(LitmusManager::Version)
