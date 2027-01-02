@@ -1,7 +1,7 @@
 module LitmusManager
 
   # renovate: datasource=github-tags depName=litmuschaos/chaos-charts
-  Version = "3.31.0"
+  Version = "3.33.0"
   # Where the fault templates come from; CNTI_TESTSUITE_CHAOS_CHARTS_URL names
   # a mirror of the chaos-charts tree (the same layout, faults/kubernetes/...).
   CHAOS_CHARTS_ENV = "CNTI_TESTSUITE_CHAOS_CHARTS_URL"
